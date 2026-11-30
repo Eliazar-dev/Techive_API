@@ -30,8 +30,10 @@ def bad(msg):
 
 
 def user_json(u):
+    from core.models import Course  # lazy: avoid circular import at module load
     return {'id': u.id, 'email': u.email, 'first_name': u.first_name, 'last_name': u.last_name,
-            'phone': u.phone, 'avatar_url': u.avatar_url, 'is_staff': u.is_staff}
+            'phone': u.phone, 'avatar_url': u.avatar_url, 'is_staff': u.is_staff,
+            'is_tutor': Course.objects.filter(tutor_user=u).exists()}
 
 
 def promote_admin(user):

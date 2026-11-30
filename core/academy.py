@@ -10,7 +10,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.http import HttpResponse
 from django.utils import timezone
-from rest_framework import generics, serializers
+from rest_framework import generics, permissions, serializers
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
@@ -863,3 +863,137 @@ class AdminQuizAttemptList(generics.ListAPIView):
 class AdminQuizAttemptDetail(generics.DestroyAPIView):
     permission_classes = [IsAdminUser]
     queryset = QuizAttempt.objects.all()
+
+
+# ---------------------------------------------------------------- tutors
+def tutor_course_or_404(user, pk):
+    course = Course.objects.filter(tutor_user=user, pk=pk).first()
+    if not course:
+        raise NotFound({'detail': 'Course not found.'})
+    return course
+
+
+class IsTutor(permissions.BasePermission):
+    def has_permission(self, request, view):
+        u = request.user
+        return bool(u and u.is_authenticated and u.taught_courses.exists())
+
+
+class TutorCourseList(APIView):
+    permission_classes = [IsTutor]
+
+    def get(self, request):
+        out = []
+        for c in Course.objects.filter(tutor_user=request.user).order_by('order', 'name'):
+            regs = list(CourseRegistration.objects.filter(course=c).exclude(status='dropped'))
+            out.append({
+                'id': c.id, 'name': c.name, 'slug': c.slug, 'status': c.status,
+                'students': len(regs),
+                'avg_progress': round(sum(r.progress for r in regs) / len(regs)) if regs else 0,
+                'pending_submissions': ProjectSubmission.objects.filter(course=c, status='pending').count(),
+            })
+        return Response(out)
+
+
+class TutorCourseStudents(APIView):
+    permission_classes = [IsTutor]
+
+    def get(self, request, pk):
+        course = tutor_course_or_404(request.user, pk)
+        regs = CourseRegistration.objects.filter(course=course).select_related('user').exclude(status='dropped')
+        items = []
+        for r in regs:
+            best = QuizAttempt.objects.filter(user=r.user, course=course).order_by('-score').first()
+            items.append({
+                'id': r.id, 'name': f'{r.user.first_name} {r.user.last_name}'.strip() or r.user.email,
+                'email': r.user.email, 'phone': r.user.phone, 'status': r.status,
+                'payment_status': r.payment_status, 'progress': r.progress,
+                'best_quiz': best.score if best else None, 'quiz_passed': best.passed if best else False,
+            })
+        return Response(items)
+
+
+class TutorCourseSessions(APIView):
+    permission_classes = [IsTutor]
+
+    def get(self, request, pk):
+        course = tutor_course_or_404(request.user, pk)
+        total_students = CourseRegistration.objects.filter(course=course).exclude(status='dropped').count()
+        out = []
+        for s in LiveSession.objects.filter(course=course).order_by('-starts_at')[:100]:
+            att = s.attendances.all()
+            verified = sum(1 for a in att if a.verified)
+            out.append({
+                'id': s.id, 'title': s.title, 'starts_at': s.starts_at, 'meet_url': s.meet_url,
+                'notes': s.notes, 'recording_url': s.recording_url, 'has_notes_pdf': bool(s.notes_pdf),
+                'archived': s.archived, 'hidden': s.hidden,
+                'checked_in': len(list(att)), 'verified': verified,
+                'attendance_pct': round(100 * verified / total_students) if total_students else 0,
+            })
+        return Response(out)
+
+
+class TutorSessionAttendance(APIView):
+    permission_classes = [IsTutor]
+
+    def get(self, request, pk):
+        s = LiveSession.objects.select_related('course').filter(pk=pk, course__tutor_user=request.user).first()
+        if not s:
+            raise NotFound({'detail': 'Session not found.'})
+        att = Attendance.objects.filter(session=s).select_related('user')
+        return Response([{
+            'id': a.id, 'name': f'{a.user.first_name} {a.user.last_name}'.strip() or a.user.email,
+            'email': a.user.email, 'checked_in_at': a.checked_in_at,
+            'verified': a.verified, 'verification_method': a.verification_method,
+        } for a in att])
+
+
+class TutorSubmissionList(APIView):
+    permission_classes = [IsTutor]
+
+    def get(self, request):
+        qs = ProjectSubmission.objects.filter(course__tutor_user=request.user).select_related('user', 'course').order_by('-updated_at')
+        if st := request.query_params.get('status'):
+            qs = qs.filter(status=st)
+        if cid := request.query_params.get('course'):
+            qs = qs.filter(course_id=cid)
+        return Response([{
+            'id': p.id, 'name': f'{p.user.first_name} {p.user.last_name}'.strip() or p.user.email,
+            'email': p.user.email, 'course': p.course.name, 'course_id': p.course.id,
+            'link': p.link, 'notes': p.notes, 'status': p.status, 'feedback': p.feedback, 'updated_at': p.updated_at,
+        } for p in qs[:500]])
+
+
+class TutorSubmissionDetail(APIView):
+    permission_classes = [IsTutor]
+
+    def get_object(self, pk):
+        p = ProjectSubmission.objects.select_related('user', 'course').filter(pk=pk, course__tutor_user=self.request.user).first()
+        if not p:
+            raise NotFound({'detail': 'Submission not found.'})
+        return p
+
+    def get(self, request, pk):
+        p = self.get_object(pk)
+        return Response({'id': p.id, 'name': f'{p.user.first_name} {p.user.last_name}'.strip() or p.user.email,
+                         'email': p.user.email, 'course': p.course.name, 'link': p.link, 'notes': p.notes,
+                         'status': p.status, 'feedback': p.feedback, 'updated_at': p.updated_at})
+
+    def patch(self, request, pk):
+        p = self.get_object(pk)
+        if 'status' in request.data:
+            if request.data['status'] not in dict(ProjectSubmission.Status.choices):
+                raise ValidationError({'detail': 'Invalid status.'})
+            p.status = request.data['status']
+        if 'feedback' in request.data:
+            p.feedback = str(request.data['feedback'])[:2000]
+        p.save()
+        return Response({'id': p.id, 'status': p.status, 'feedback': p.feedback})
+
+
+class TutorQuizAttempts(APIView):
+    permission_classes = [IsTutor]
+
+    def get(self, request, pk):
+        course = tutor_course_or_404(request.user, pk)
+        return Response(QuizAttemptSer(QuizAttempt.objects.filter(course=course).select_related('user', 'course').order_by('-created_at')[:500], many=True).data)

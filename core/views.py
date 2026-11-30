@@ -158,8 +158,11 @@ class CourseSer(serializers.ModelSerializer):
     class Meta:
         model = Course
         fields = ['id', 'name', 'track', 'description', 'duration', 'mode', 'price', 'tutor', 'rules', 'payment_plan', 'status', 'is_published', 'order',
-                  'slug', 'certificate_fee', 'referral_reward', 'quiz_pass_mark', 'quiz_max_attempts', 'quiz_time_limit', 'project_title', 'project_brief', 'project_requirements', 'next_course']
+                  'slug', 'certificate_fee', 'referral_reward', 'quiz_pass_mark', 'quiz_max_attempts', 'quiz_time_limit', 'project_title', 'project_brief', 'project_requirements', 'next_course',
+                  'tutor_user', 'tutor_user_email']
         extra_kwargs = {'slug': {'required': False, 'allow_null': True, 'allow_blank': True}}
+
+    tutor_user_email = serializers.EmailField(source='tutor_user.email', read_only=True)
 
     def validate_slug(self, v):
         return v or None
