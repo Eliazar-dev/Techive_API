@@ -380,6 +380,22 @@ class CourseRating(APIView):
         return Response({'detail': 'Thanks for your rating!'})
 
 
+class AdminRatings(generics.ListAPIView):
+    permission_classes = [IsAdminUser]
+    queryset = CourseRating.objects.select_related('user', 'course').order_by('-created_at')
+    pagination_class = None
+
+    def list(self, request, *args, **kwargs):
+        qs = self.get_queryset()
+        if cid := request.query_params.get('course'):
+            qs = qs.filter(course_id=cid)
+        return Response([{
+            'id': r.id, 'rating': r.rating, 'comment': r.comment, 'date': r.created_at,
+            'student': f'{r.user.first_name} {r.user.last_name}'.strip() or r.user.email,
+            'email': r.user.email, 'course': r.course.name, 'course_id': r.course.id,
+        } for r in qs[:500]])
+
+
 class AdminRatingDetail(generics.DestroyAPIView):
     permission_classes = [IsAdminUser]
     queryset = CourseRating.objects.all()

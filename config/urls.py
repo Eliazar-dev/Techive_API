@@ -39,6 +39,7 @@ urlpatterns = [
     path('api/academy/quiz/<slug:slug>/', ac.Quiz.as_view()),
     path('api/academy/quiz-attempts/', ac.QuizAttemptsCSV.as_view()),
     path('api/academy/ratings/<slug:slug>/', ac.CourseRating.as_view()),
+    path('api/admin/ratings/', ac.AdminRatings.as_view()),
     path('api/admin/ratings/<int:pk>/', ac.AdminRatingDetail.as_view()),
     path('api/academy/project/<slug:slug>/', ac.SubmitProject.as_view()),
     path('api/academy/certificate/<slug:slug>/', ac.IssueCertificate.as_view()),
