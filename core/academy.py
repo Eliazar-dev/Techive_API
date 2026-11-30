@@ -350,7 +350,7 @@ class Quiz(APIView):
         return Response({'score': score, 'passed': passed, 'correct': correct, 'total': len(qs), 'pass_mark': course.quiz_pass_mark})
 
 
-class CourseRating(APIView):
+class CourseRatingView(APIView):
     """GET: public list + average. POST: registered student submits/updates their rating."""
 
     def get(self, request, slug):
