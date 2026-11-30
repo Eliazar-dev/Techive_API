@@ -18,7 +18,7 @@ from rest_framework.views import APIView
 
 from accounts import emails
 from . import paystack
-from .models import (Attendance, AttendanceToken, Certificate, Course, CourseRegistration, Lesson, LessonProgress, LiveSession, Module, Payment,
+from .models import (Attendance, AttendanceToken, Certificate, Course, CourseRating, CourseRegistration, Lesson, LessonProgress, LiveSession, Module, Payment,
                      ProjectSubmission, QuizAttempt, QuizQuestion, ReferralProfile, ReferralReward)
 
 log = logging.getLogger(__name__)
@@ -348,6 +348,41 @@ class Quiz(APIView):
                 raise ValidationError({'detail': f'You have used all {course.quiz_max_attempts} quiz attempts.'})
         QuizAttempt.objects.create(user=request.user, course=course, score=score, passed=passed)
         return Response({'score': score, 'passed': passed, 'correct': correct, 'total': len(qs), 'pass_mark': course.quiz_pass_mark})
+
+
+class CourseRating(APIView):
+    """GET: public list + average. POST: registered student submits/updates their rating."""
+
+    def get(self, request, slug):
+        course = course_by(slug)
+        ratings = CourseRating.objects.filter(course=course).select_related('user')
+        avg = round(sum(r.rating for r in ratings) / ratings.count(), 1) if ratings.exists() else None
+        return Response({
+            'average': avg, 'count': ratings.count(),
+            'mine': ({'rating': r.rating, 'comment': r.comment} if request.user.is_authenticated and (r := ratings.filter(user=request.user).first()) else None),
+            'items': [{'name': f'{r.user.first_name} {r.user.last_name}'.strip() or r.user.email.split('@')[0],
+                       'rating': r.rating, 'comment': r.comment, 'date': r.created_at} for r in ratings[:50]],
+        })
+
+    def post(self, request, slug):
+        course = course_by(slug)
+        reg = registration_for(request.user, course)
+        if not reg:
+            raise PermissionDenied({'detail': 'Register for this course to leave a rating.'})
+        try:
+            stars = int(request.data.get('rating'))
+        except (TypeError, ValueError):
+            stars = 0
+        if not 1 <= stars <= 5:
+            raise ValidationError({'detail': 'Rating must be 1 to 5 stars.'})
+        comment = str(request.data.get('comment') or '').strip()[:1000]
+        CourseRating.objects.update_or_create(user=request.user, course=course, defaults={'rating': stars, 'comment': comment})
+        return Response({'detail': 'Thanks for your rating!'})
+
+
+class AdminRatingDetail(generics.DestroyAPIView):
+    permission_classes = [IsAdminUser]
+    queryset = CourseRating.objects.all()
 
 
 class QuizAttemptsCSV(APIView):
