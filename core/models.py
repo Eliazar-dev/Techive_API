@@ -217,6 +217,7 @@ class QuizAttempt(models.Model):
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='attempts')
     score = models.PositiveSmallIntegerField()
     passed = models.BooleanField(default=False)
+    answers = models.JSONField(default=dict, blank=True, help_text='{question_id: chosen option index} for post-quiz review')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -371,3 +372,37 @@ class ReferralReward(models.Model):
     class Meta:
         ordering = ['-created_at']
         constraints = [models.UniqueConstraint(fields=['referred', 'course'], name='one_reward_per_referred_course')]
+
+
+class LessonComment(models.Model):
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='comments')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='lesson_comments')
+    parent = models.ForeignKey('self', null=True, blank=True, on_delete=models.CASCADE, related_name='replies')
+    body = models.TextField(max_length=1000)
+    is_tutor = models.BooleanField(default=False, help_text='Posted by the course tutor or staff')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
+
+
+class LessonResource(models.Model):
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='resources')
+    title = models.CharField(max_length=150)
+    url = models.URLField(max_length=500)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['order', 'id']
+
+
+class CourseAnnouncement(models.Model):
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='announcements')
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    title = models.CharField(max_length=200)
+    body = models.TextField(max_length=3000)
+    pinned = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-pinned', '-created_at']

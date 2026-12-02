@@ -18,7 +18,7 @@ from rest_framework.views import APIView
 
 from accounts import emails
 from . import paystack
-from .models import (Attendance, AttendanceToken, Certificate, Course, CourseRating, CourseRegistration, Lesson, LessonProgress, LiveSession, Module, Payment,
+from .models import (Attendance, AttendanceToken, Certificate, Course, CourseAnnouncement, CourseRating, CourseRegistration, Lesson, LessonComment, LessonProgress, LessonResource, LiveSession, Module, Payment,
                      ProjectSubmission, QuizAttempt, QuizQuestion, ReferralProfile, ReferralReward)
 
 log = logging.getLogger(__name__)
@@ -239,7 +239,8 @@ class PaystackWebhook(APIView):
 def lesson_json(lesson, done, locked):
     out = {'id': lesson.id, 'title': lesson.title, 'kind': lesson.kind, 'done': lesson.id in done}
     if not locked:
-        out.update(video_url=lesson.video_url, body=lesson.body, file_url=lesson.file_url)
+        out.update(video_url=lesson.video_url, body=lesson.body, file_url=lesson.file_url,
+                   resources=[{'id': r.id, 'title': r.title, 'url': r.url} for r in lesson.resources.all()])
     return out
 
 
@@ -293,9 +294,12 @@ class Learn(APIView):
                        'rules': course.rules, 'payment_plan': course.payment_plan},
             'registration': {'id': reg.id, 'status': reg.status, 'progress': reg.progress, 'progress_note': reg.progress_note, 'payment_status': reg.payment_status},
             'locked': locked, 'modules': modules, 'sessions': sessions,
+            'announcements': AnnouncementSer(course.announcements.select_related('author')[:10], many=True).data,
             'quiz': {'count': course.questions.count(), 'best': best.score if best else None, 'passed': bool(best and best.passed), 'pass_mark': course.quiz_pass_mark,
                      'max_attempts': course.quiz_max_attempts, 'time_limit': course.quiz_time_limit,
-                     'attempts_used': QuizAttempt.objects.filter(user=request.user, course=course).count()},
+                     'attempts_used': QuizAttempt.objects.filter(user=request.user, course=course).count(),
+                     'attempts': [{'id': a.id, 'score': a.score, 'passed': a.passed, 'date': a.created_at}
+                                  for a in QuizAttempt.objects.filter(user=request.user, course=course).order_by('-created_at')[:10]]},
             'project': ({'status': project.status, 'link': project.link, 'notes': project.notes, 'feedback': project.feedback} if project else None),
             'certificate': cert_state(request.user, course, None if locked else reg),
             'next_course': ({'name': nxt.name, 'slug': nxt.slug, 'price': nxt.price, 'status': nxt.status} if nxt else None),
@@ -346,8 +350,11 @@ class Quiz(APIView):
             used = QuizAttempt.objects.filter(user=request.user, course=course).count()
             if used >= course.quiz_max_attempts:
                 raise ValidationError({'detail': f'You have used all {course.quiz_max_attempts} quiz attempts.'})
-        QuizAttempt.objects.create(user=request.user, course=course, score=score, passed=passed)
-        return Response({'score': score, 'passed': passed, 'correct': correct, 'total': len(qs), 'pass_mark': course.quiz_pass_mark})
+        QuizAttempt.objects.create(user=request.user, course=course, score=score, passed=passed,
+                                   answers={str(k): v for k, v in answers.items()})
+        attempt = QuizAttempt.objects.filter(user=request.user, course=course).order_by('-id').first()
+        return Response({'score': score, 'passed': passed, 'correct': correct, 'total': len(qs), 'pass_mark': course.quiz_pass_mark,
+                         'attempt_id': attempt.id if attempt else None})
 
 
 class CourseRatingView(APIView):
@@ -433,7 +440,7 @@ class SubmitProject(APIView):
         if sub.status == 'approved':
             raise ValidationError({'detail': 'Your project is already approved.'})
         if not created:
-            sub.link, sub.notes, sub.status = link, notes, 'pending'
+            sub.link, sub.notes, sub.status, sub.feedback = link, notes, 'pending', ''
             sub.save()
         try:
             send_mail(f'Project submitted: {course.name}', f'{request.user.email} submitted a project for {course.name}.\n{link}\n{notes}',
@@ -997,3 +1004,174 @@ class TutorQuizAttempts(APIView):
     def get(self, request, pk):
         course = tutor_course_or_404(request.user, pk)
         return Response(QuizAttemptSer(QuizAttempt.objects.filter(course=course).select_related('user', 'course').order_by('-created_at')[:500], many=True).data)
+
+
+# ---------------------------------------------------------------- lesson Q&A, resources, announcements, quiz review
+def can_discuss(user, course):
+    """Registered students, the course tutor, and staff can read/post lesson comments."""
+    return bool(user.is_authenticated and (user.is_staff or course.tutor_user_id == user.id or registration_for(user, course)))
+
+
+def comment_json(c):
+    return {'id': c.id, 'body': c.body, 'is_tutor': c.is_tutor, 'parent': c.parent_id,
+            'name': f'{c.user.first_name} {c.user.last_name}'.strip() or c.user.email.split('@')[0],
+            'date': c.created_at}
+
+
+class LessonComments(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_lesson(self, pk):
+        lesson = Lesson.objects.filter(pk=pk, module__course__is_published=True).select_related('module__course').first()
+        if not lesson:
+            raise NotFound('Lesson not found.')
+        return lesson
+
+    def get(self, request, pk):
+        lesson = self.get_lesson(pk)
+        course = lesson.module.course
+        if not can_discuss(request.user, course):
+            raise PermissionDenied({'detail': 'Register for this course to join the discussion.'})
+        top = [c for c in lesson.comments.select_related('user').filter(parent__isnull=True)]
+        replies = {}
+        for r in lesson.comments.select_related('user').filter(parent__isnull=False):
+            replies.setdefault(r.parent_id, []).append(comment_json(r))
+        return Response([dict(comment_json(c), replies=replies.get(c.id, [])) for c in top])
+
+    def post(self, request, pk):
+        lesson = self.get_lesson(pk)
+        course = lesson.module.course
+        if not can_discuss(request.user, course):
+            raise PermissionDenied({'detail': 'Register for this course to join the discussion.'})
+        body = str(request.data.get('body') or '').strip()[:1000]
+        if not body:
+            raise ValidationError({'detail': 'Write a comment first.'})
+        parent = None
+        if pid := request.data.get('parent'):
+            parent = lesson.comments.filter(pk=pid).first()
+            if not parent:
+                raise ValidationError({'detail': 'Parent comment not found.'})
+        is_tutor = bool(request.user.is_staff or course.tutor_user_id == request.user.id)
+        c = LessonComment.objects.create(lesson=lesson, user=request.user, parent=parent, body=body, is_tutor=is_tutor)
+        return Response(comment_json(c), status=201)
+
+
+class AdminResourceSer(serializers.ModelSerializer):
+    class Meta:
+        model = LessonResource
+        fields = ['id', 'lesson', 'title', 'url', 'order']
+
+
+class AdminLessonResourceList(generics.ListCreateAPIView):
+    permission_classes = [IsAdminUser]
+    serializer_class = AdminResourceSer
+    pagination_class = None
+
+    def get_queryset(self):
+        return LessonResource.objects.filter(lesson_id=self.kwargs['lesson_pk'])
+
+    def perform_create(self, serializer):
+        serializer.save(lesson_id=self.kwargs['lesson_pk'])
+
+
+class AdminLessonResourceDetail(generics.RetrieveUpdateDestroyAPIView):
+    permission_classes = [IsAdminUser]
+    serializer_class = AdminResourceSer
+    queryset = LessonResource.objects.all()
+
+
+class AnnouncementSer(serializers.ModelSerializer):
+    author_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CourseAnnouncement
+        fields = ['id', 'course', 'title', 'body', 'pinned', 'author_name', 'created_at']
+        read_only_fields = ['id', 'author_name', 'created_at']
+
+    def get_author_name(self, o):
+        if not o.author:
+            return 'Techive'
+        return f'{o.author.first_name} {o.author.last_name}'.strip() or o.author.email.split('@')[0]
+
+
+class CourseAnnouncements(APIView):
+    """Students (registered) read announcements for a course."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, slug):
+        course = course_by(slug)
+        if not registration_for(request.user, course):
+            raise PermissionDenied({'detail': 'Register for this course first.'})
+        return Response(AnnouncementSer(course.announcements.select_related('author')[:20], many=True).data)
+
+
+class AdminAnnouncementList(generics.ListCreateAPIView):
+    permission_classes = [IsAdminUser]
+    serializer_class = AnnouncementSer
+    pagination_class = None
+
+    def get_queryset(self):
+        qs = CourseAnnouncement.objects.select_related('author', 'course').all()
+        if cid := self.request.query_params.get('course'):
+            qs = qs.filter(course_id=cid)
+        return qs
+
+    def perform_create(self, serializer):
+        serializer.save(author=self.request.user)
+
+
+class AdminAnnouncementDetail(generics.RetrieveUpdateDestroyAPIView):
+    permission_classes = [IsAdminUser]
+    serializer_class = AnnouncementSer
+    queryset = CourseAnnouncement.objects.all()
+
+
+class TutorAnnouncements(APIView):
+    permission_classes = [IsTutor]
+
+    def get(self, request, pk):
+        course = tutor_course_or_404(request.user, pk)
+        return Response(AnnouncementSer(course.announcements.select_related('author')[:20], many=True).data)
+
+    def post(self, request, pk):
+        course = tutor_course_or_404(request.user, pk)
+        title = str(request.data.get('title') or '').strip()[:200]
+        body = str(request.data.get('body') or '').strip()[:3000]
+        if not title or not body:
+            raise ValidationError({'detail': 'Title and message are required.'})
+        a = CourseAnnouncement.objects.create(course=course, author=request.user, title=title, body=body,
+                                              pinned=bool(request.data.get('pinned')))
+        return Response(AnnouncementSer(a).data, status=201)
+
+
+class TutorCourseComments(APIView):
+    """Recent lesson comments across a tutor's course — powers the Q&A tab."""
+    permission_classes = [IsTutor]
+
+    def get(self, request, pk):
+        course = tutor_course_or_404(request.user, pk)
+        qs = (LessonComment.objects.filter(lesson__module__course=course)
+              .select_related('user', 'lesson').order_by('-created_at')[:200])
+        return Response([dict(comment_json(c), lesson_id=c.lesson_id, lesson_title=c.lesson.title) for c in qs])
+
+
+class QuizReview(APIView):
+    """A student reviews their own quiz attempt: each question, their answer, the correct one."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        attempt = QuizAttempt.objects.filter(pk=pk, user=request.user).select_related('course').first()
+        if not attempt:
+            raise NotFound('Attempt not found.')
+        questions = list(attempt.course.questions.all())
+        out = []
+        for q in questions:
+            chosen = attempt.answers.get(str(q.id))
+            try:
+                chosen = int(chosen) if chosen is not None else None
+            except (TypeError, ValueError):
+                chosen = None
+            out.append({'id': q.id, 'text': q.text, 'options': q.options, 'correct': q.correct,
+                        'chosen': chosen, 'is_correct': chosen == q.correct})
+        return Response({'score': attempt.score, 'passed': attempt.passed, 'pass_mark': attempt.course.quiz_pass_mark,
+                         'created_at': attempt.created_at, 'questions': out})
