@@ -1057,9 +1057,16 @@ class LessonComments(APIView):
 
 
 class AdminResourceSer(serializers.ModelSerializer):
+    has_pdf = serializers.SerializerMethodField()
+
     class Meta:
         model = LessonResource
-        fields = ['id', 'lesson', 'title', 'url', 'order']
+        fields = ['id', 'lesson', 'title', 'url', 'pdf', 'pdf_name', 'order', 'has_pdf']
+        read_only_fields = ['id', 'pdf_name', 'has_pdf']
+        extra_kwargs = {'url': {'required': False, 'allow_blank': True}}
+
+    def get_has_pdf(self, obj):
+        return bool(obj.pdf)
 
 
 class AdminLessonResourceList(generics.ListCreateAPIView):
@@ -1078,6 +1085,56 @@ class AdminLessonResourceDetail(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [IsAdminUser]
     serializer_class = AdminResourceSer
     queryset = LessonResource.objects.all()
+
+
+class LessonResourcePDFUpload(APIView):
+    permission_classes = [IsAdminUser]
+    MAX_BYTES = 5 * 1024 * 1024  # 5MB
+
+    def post(self, request, pk):
+        import base64
+        resource = LessonResource.objects.filter(pk=pk).first()
+        if not resource:
+            raise NotFound('Resource not found.')
+        name = str(request.data.get('name') or 'resource.pdf')[:200]
+        raw = request.data.get('data') or ''
+        try:
+            blob = base64.b64decode(raw, validate=True)
+        except Exception:
+            raise ValidationError({'detail': 'Invalid file data.'})
+        if len(blob) > self.MAX_BYTES:
+            raise ValidationError({'detail': 'File too large — keep the PDF under 5MB.'})
+        resource.pdf = blob
+        resource.pdf_name = name
+        resource.save(update_fields=['pdf', 'pdf_name'])
+        return Response({'detail': 'PDF uploaded.', 'name': name})
+
+    def delete(self, request, pk):
+        resource = LessonResource.objects.filter(pk=pk).first()
+        if not resource:
+            raise NotFound('Resource not found.')
+        resource.pdf = None
+        resource.pdf_name = ''
+        resource.save(update_fields=['pdf', 'pdf_name'])
+        return Response({'detail': 'PDF removed.'})
+
+
+class LessonResourcePDFDownload(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        resource = LessonResource.objects.filter(pk=pk).first()
+        if not resource or not resource.pdf:
+            raise NotFound('No PDF for this resource.')
+        lesson = resource.lesson
+        course = lesson.module.course
+        reg = registration_for(request.user, course)
+        if not reg:
+            raise PermissionDenied({'detail': 'You are not registered for this course.'})
+        resp = HttpResponse(bytes(resource.pdf), content_type='application/pdf')
+        fname = resource.pdf_name or f'resource-{resource.id}.pdf'
+        resp['Content-Disposition'] = f'attachment; filename="{fname}"'
+        return resp
 
 
 class AnnouncementSer(serializers.ModelSerializer):

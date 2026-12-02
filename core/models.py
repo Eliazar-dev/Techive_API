@@ -389,7 +389,9 @@ class LessonComment(models.Model):
 class LessonResource(models.Model):
     lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='resources')
     title = models.CharField(max_length=150)
-    url = models.URLField(max_length=500)
+    url = models.URLField(max_length=500, blank=True, help_text='External link (optional if uploading PDF)')
+    pdf = models.BinaryField(null=True, blank=True, help_text='Uploaded PDF stored in database')
+    pdf_name = models.CharField(max_length=200, blank=True)
     order = models.PositiveIntegerField(default=0)
 
     class Meta:
