@@ -10,7 +10,7 @@ from django.utils import timezone
 from google.auth.transport import requests as g_requests
 from google.oauth2 import id_token
 from rest_framework import permissions
-from rest_framework.exceptions import APIException, Throttled, ValidationError as DRFValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, Throttled, ValidationError as DRFValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -156,6 +156,22 @@ class Login(APIView):
             raise bad('Incorrect email or password.')
         issue_otp(email, 'login')  # silently skipped if a code was sent in the last minute (still valid)
         return Response({'detail': 'We sent a 6-digit code to your email.', 'email': email, 'purpose': 'login'})
+
+
+class TutorLogin(APIView):
+    """Direct email+password login for tutors/staff — no OTP step. Only works for accounts assigned to teach a course or admins."""
+    throttle_scope = 'auth'
+
+    def post(self, request):
+        from core.models import Course
+        email = clean_email(request.data.get('email'))
+        password = request.data.get('password') or ''
+        user = User.objects.filter(email=email, is_active=True).first()
+        if not user or not user.has_usable_password() or not user.check_password(password):
+            raise bad('Incorrect email or password.')
+        if not (user.is_staff or Course.objects.filter(tutor_user=user).exists()):
+            raise PermissionDenied({'detail': 'This account is not a tutor account.'})
+        return Response(session_for(user, bool(request.data.get('remember'))))
 
 
 class OTPVerify(APIView):

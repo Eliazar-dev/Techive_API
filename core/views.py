@@ -39,10 +39,16 @@ class QuoteAdminSer(serializers.ModelSerializer):
 class UserAdminSer(serializers.ModelSerializer):
     quotes = serializers.IntegerField(source='quote_count', read_only=True)
     is_active = serializers.BooleanField(read_only=True)
+    is_tutor = serializers.SerializerMethodField()
+    password = serializers.CharField(write_only=True, required=False, allow_blank=True)
 
     class Meta:
         model = User
-        fields = ['id', 'email', 'first_name', 'last_name', 'phone', 'is_staff', 'is_active', 'date_joined', 'last_login', 'quotes']
+        fields = ['id', 'email', 'first_name', 'last_name', 'phone', 'is_staff', 'is_active', 'is_tutor', 'date_joined', 'last_login', 'quotes', 'password']
+        read_only_fields = ['id', 'email', 'is_active', 'date_joined', 'last_login', 'quotes']
+
+    def get_is_tutor(self, u):
+        return Course.objects.filter(tutor_user=u).exists()
 
 
 class WaitlistSer(serializers.ModelSerializer):
@@ -131,10 +137,32 @@ class AdminQuoteDetail(generics.RetrieveUpdateAPIView):
     queryset = Quote.objects.all()
 
 
-class AdminUserList(generics.ListAPIView):
+class AdminUserList(generics.ListCreateAPIView):
     permission_classes = [IsAdminUser]
     serializer_class = UserAdminSer
     queryset = User.objects.annotate(quote_count=Count('quotes')).order_by('-date_joined')
+
+    def create(self, request, *args, **kwargs):
+        from django.contrib.auth.password_validation import validate_password
+        d = request.data
+        email = (d.get('email') or '').strip().lower()
+        password = d.get('password') or ''
+        if not email or '@' not in email:
+            raise ValidationError({'detail': 'Enter a valid email.'})
+        if len(password) < 8:
+            raise ValidationError({'detail': 'Password must be at least 8 characters.'})
+        if User.objects.filter(email=email).exists():
+            raise ValidationError({'detail': 'A user with this email already exists.'})
+        user = User(email=email, first_name=(d.get('first_name') or '').strip()[:150],
+                    last_name=(d.get('last_name') or '').strip()[:150], phone=(d.get('phone') or '').strip()[:40],
+                    email_verified=True, is_active=True)
+        try:
+            validate_password(password, user)
+        except Exception as e:
+            raise ValidationError({'detail': '; '.join(e.messages)})
+        user.set_password(password)
+        user.save()
+        return Response(UserAdminSer(user).data, status=201)
 
 
 class AdminWaitlistList(generics.ListAPIView):
