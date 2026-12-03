@@ -408,3 +408,35 @@ class CourseAnnouncement(models.Model):
 
     class Meta:
         ordering = ['-pinned', '-created_at']
+
+
+class LessonBookmark(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='bookmarks')
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='bookmarks')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ['user', 'lesson']
+        ordering = ['-created_at']
+
+
+class LearningStreak(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='streak')
+    current_streak = models.PositiveIntegerField(default=0)
+    longest_streak = models.PositiveIntegerField(default=0)
+    last_activity_date = models.DateField(null=True, blank=True)
+
+    def update_streak(self):
+        from django.utils import timezone
+        today = timezone.now().date()
+        if self.last_activity_date == today:
+            return  # Already counted today
+        if self.last_activity_date == today - timezone.timedelta(days=1):
+            self.current_streak += 1
+        elif self.last_activity_date is None or self.last_activity_date < today - timezone.timedelta(days=1):
+            self.current_streak = 1
+        self.last_activity_date = today
+        if self.current_streak > self.longest_streak:
+            self.longest_streak = self.current_streak
+        self.save()
+

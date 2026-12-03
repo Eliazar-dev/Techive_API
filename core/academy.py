@@ -18,7 +18,7 @@ from rest_framework.views import APIView
 
 from accounts import emails
 from . import paystack
-from .models import (Attendance, AttendanceToken, Certificate, Course, CourseAnnouncement, CourseRating, CourseRegistration, Lesson, LessonComment, LessonProgress, LessonResource, LiveSession, Module, Payment,
+from .models import (Attendance, AttendanceToken, Certificate, Course, CourseAnnouncement, CourseRating, CourseRegistration, Lesson, LessonBookmark, LessonComment, LessonProgress, LessonResource, LearningStreak, LiveSession, Module, Payment,
                      ProjectSubmission, QuizAttempt, QuizQuestion, ReferralProfile, ReferralReward)
 
 log = logging.getLogger(__name__)
@@ -278,8 +278,22 @@ class Learn(APIView):
             raise PermissionDenied({'detail': 'Please register for this course first.', 'code': 'not_registered'})
         locked = has_access(request.user, course) is None
         done = set(LessonProgress.objects.filter(user=request.user, lesson__module__course=course).values_list('lesson_id', flat=True))
-        modules = [{'id': m.id, 'title': m.title, 'lessons': [lesson_json(les, done, locked) for les in m.lessons.prefetch_related('resources')]}
-                   for m in course.modules.prefetch_related('lessons')]
+        # Update learning streak
+        streak, _ = LearningStreak.objects.get_or_create(user=request.user)
+        streak.update_streak()
+        # Module progress calculation
+        modules_data = []
+        for m in course.modules.prefetch_related('lessons'):
+            module_lessons = list(m.lessons.all())
+            module_done = sum(1 for l in module_lessons if l.id in done)
+            modules_data.append({
+                'id': m.id,
+                'title': m.title,
+                'lessons': [lesson_json(les, done, locked) for les in module_lessons],
+                'progress': round(100 * module_done / len(module_lessons)) if module_lessons else 0,
+                'completed': module_done,
+                'total': len(module_lessons)
+            })
         sessions = [{'id': s.id, 'title': s.title, 'starts_at': s.starts_at, 'notes': s.notes,
                      'meet_url': '' if locked else s.meet_url, 'recording_url': '' if locked else s.recording_url,
                      'has_notes_pdf': bool(s.notes_pdf)}
@@ -287,13 +301,15 @@ class Learn(APIView):
         best = QuizAttempt.objects.filter(user=request.user, course=course).order_by('-score').first()
         project = ProjectSubmission.objects.filter(user=request.user, course=course).first()
         nxt = course.next_course if course.next_course and course.next_course.is_published else None
+        # User's bookmarks for this course
+        bookmarked_lesson_ids = set(LessonBookmark.objects.filter(user=request.user, lesson__module__course=course).values_list('lesson_id', flat=True))
         return Response({
             'course': {'id': course.id, 'name': course.name, 'slug': course.slug, 'description': course.description, 'duration': course.duration,
                        'tutor': course.tutor, 'price': course.price, 'certificate_fee': course.certificate_fee,
                        'project_title': course.project_title, 'project_brief': course.project_brief, 'project_requirements': course.project_requirements,
                        'rules': course.rules, 'payment_plan': course.payment_plan},
             'registration': {'id': reg.id, 'status': reg.status, 'progress': reg.progress, 'progress_note': reg.progress_note, 'payment_status': reg.payment_status},
-            'locked': locked, 'modules': modules, 'sessions': sessions,
+            'locked': locked, 'modules': modules_data, 'sessions': sessions,
             'announcements': AnnouncementSer(course.announcements.select_related('author')[:10], many=True).data,
             'quiz': {'count': course.questions.count(), 'best': best.score if best else None, 'passed': bool(best and best.passed), 'pass_mark': course.quiz_pass_mark,
                      'max_attempts': course.quiz_max_attempts, 'time_limit': course.quiz_time_limit,
@@ -303,6 +319,8 @@ class Learn(APIView):
             'project': ({'status': project.status, 'link': project.link, 'notes': project.notes, 'feedback': project.feedback} if project else None),
             'certificate': cert_state(request.user, course, None if locked else reg),
             'next_course': ({'name': nxt.name, 'slug': nxt.slug, 'price': nxt.price, 'status': nxt.status} if nxt else None),
+            'streak': {'current': streak.current_streak, 'longest': streak.longest_streak},
+            'bookmarked_lessons': list(bookmarked_lesson_ids),
         })
 
 
@@ -1148,6 +1166,43 @@ class LessonResourcePDFDownload(APIView):
         fname = resource.pdf_name or f'resource-{resource.id}.pdf'
         resp['Content-Disposition'] = f'attachment; filename="{fname}"'
         return resp
+
+
+class LessonBookmarkToggle(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        lesson = Lesson.objects.filter(pk=pk, module__course__is_published=True).select_related('module__course').first()
+        if not lesson:
+            raise NotFound('Lesson not found.')
+        course = lesson.module.course
+        reg = registration_for(request.user, course)
+        if not reg:
+            raise PermissionDenied({'detail': 'You are not registered for this course.'})
+        bookmark, created = LessonBookmark.objects.get_or_create(user=request.user, lesson=lesson)
+        if not created:
+            bookmark.delete()
+            return Response({'bookmarked': False})
+        return Response({'bookmarked': True})
+
+
+class LessonBookmarkList(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        bookmarks = LessonBookmark.objects.filter(user=request.user).select_related('lesson__module__course')
+        data = []
+        for b in bookmarks:
+            data.append({
+                'id': b.id,
+                'lesson_id': b.lesson.id,
+                'lesson_title': b.lesson.title,
+                'course_id': b.lesson.module.course.id,
+                'course_name': b.lesson.module.course.name,
+                'course_slug': b.lesson.module.course.slug,
+                'created_at': b.created_at
+            })
+        return Response(data)
 
 
 class AnnouncementSer(serializers.ModelSerializer):

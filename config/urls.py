@@ -57,6 +57,8 @@ urlpatterns = [
     path('api/admin/resources/<int:pk>/', ac.AdminLessonResourceDetail.as_view()),
     path('api/admin/resources/<int:pk>/pdf/', ac.LessonResourcePDFUpload.as_view()),
     path('api/academy/resources/<int:pk>/pdf/', ac.LessonResourcePDFDownload.as_view()),
+    path('api/academy/lessons/<int:pk>/bookmark/', ac.LessonBookmarkToggle.as_view()),
+    path('api/academy/bookmarks/', ac.LessonBookmarkList.as_view()),
     path('api/admin/announcements/', ac.AdminAnnouncementList.as_view()),
     path('api/admin/announcements/<int:pk>/', ac.AdminAnnouncementDetail.as_view()),
     path('api/academy/project/<slug:slug>/', ac.SubmitProject.as_view()),
