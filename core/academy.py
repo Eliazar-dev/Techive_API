@@ -240,7 +240,7 @@ def lesson_json(lesson, done, locked):
     out = {'id': lesson.id, 'title': lesson.title, 'kind': lesson.kind, 'done': lesson.id in done}
     if not locked:
         out.update(video_url=lesson.video_url, body=lesson.body, file_url=lesson.file_url,
-                   resources=[{'id': r.id, 'title': r.title, 'url': r.url} for r in lesson.resources.all()])
+                   resources=[{'id': r.id, 'title': r.title, 'has_pdf': bool(r.pdf)} for r in lesson.resources.all()])
     return out
 
 
@@ -278,7 +278,7 @@ class Learn(APIView):
             raise PermissionDenied({'detail': 'Please register for this course first.', 'code': 'not_registered'})
         locked = has_access(request.user, course) is None
         done = set(LessonProgress.objects.filter(user=request.user, lesson__module__course=course).values_list('lesson_id', flat=True))
-        modules = [{'id': m.id, 'title': m.title, 'lessons': [lesson_json(les, done, locked) for les in m.lessons.all()]}
+        modules = [{'id': m.id, 'title': m.title, 'lessons': [lesson_json(les, done, locked) for les in m.lessons.prefetch_related('resources')]}
                    for m in course.modules.prefetch_related('lessons')]
         sessions = [{'id': s.id, 'title': s.title, 'starts_at': s.starts_at, 'notes': s.notes,
                      'meet_url': '' if locked else s.meet_url, 'recording_url': '' if locked else s.recording_url,
