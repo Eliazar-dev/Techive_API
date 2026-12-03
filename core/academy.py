@@ -1089,7 +1089,7 @@ class AdminLessonResourceDetail(generics.RetrieveUpdateDestroyAPIView):
 
 class LessonResourcePDFUpload(APIView):
     permission_classes = [IsAdminUser]
-    MAX_BYTES = 5 * 1024 * 1024  # 5MB
+    MAX_BYTES = 3 * 1024 * 1024  # 3MB
 
     def post(self, request, pk):
         import base64
@@ -1103,7 +1103,7 @@ class LessonResourcePDFUpload(APIView):
         except Exception:
             raise ValidationError({'detail': 'Invalid file data.'})
         if len(blob) > self.MAX_BYTES:
-            raise ValidationError({'detail': 'File too large — keep the PDF under 5MB.'})
+            raise ValidationError({'detail': 'File too large — keep the PDF under 3MB.'})
         resource.pdf = blob
         resource.pdf_name = name
         resource.save(update_fields=['pdf', 'pdf_name'])
