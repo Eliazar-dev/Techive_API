@@ -1062,7 +1062,7 @@ class AdminResourceSer(serializers.ModelSerializer):
     class Meta:
         model = LessonResource
         fields = ['id', 'lesson', 'title', 'url', 'pdf', 'pdf_name', 'order', 'has_pdf']
-        read_only_fields = ['id', 'pdf_name', 'has_pdf']
+        read_only_fields = ['id', 'lesson', 'pdf_name', 'has_pdf']
         extra_kwargs = {'url': {'required': False, 'allow_blank': True, 'allow_null': True}}
 
     def get_has_pdf(self, obj):
