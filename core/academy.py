@@ -758,10 +758,23 @@ class ModuleSer(serializers.ModelSerializer):
         fields = ['id', 'course', 'title', 'order']
 
 
+class LessonResourceMiniSer(serializers.ModelSerializer):
+    has_pdf = serializers.SerializerMethodField()
+
+    class Meta:
+        model = LessonResource
+        fields = ['id', 'title', 'has_pdf']
+
+    def get_has_pdf(self, obj):
+        return bool(obj.pdf)
+
+
 class LessonSer(serializers.ModelSerializer):
+    resources = LessonResourceMiniSer(many=True, read_only=True)
+
     class Meta:
         model = Lesson
-        fields = ['id', 'module', 'title', 'kind', 'video_url', 'body', 'file_url', 'order']
+        fields = ['id', 'module', 'title', 'kind', 'video_url', 'body', 'file_url', 'order', 'resources']
 
 
 class QuestionSer(serializers.ModelSerializer):
