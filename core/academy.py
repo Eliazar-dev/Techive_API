@@ -18,7 +18,7 @@ from rest_framework.views import APIView
 
 from accounts import emails
 from . import paystack
-from .models import (Attendance, AttendanceToken, Certificate, Course, CourseAnnouncement, CourseRating, CourseRegistration, Lesson, LessonBookmark, LessonComment, LessonProgress, LessonResource, LearningStreak, LiveSession, Module, Payment,
+from .models import (Attendance, AttendanceToken, Certificate, CertificateCode, CertificateTemplate, Course, CourseAnnouncement, CourseRating, CourseRegistration, Lesson, LessonBookmark, LessonComment, LessonProgress, LessonResource, LearningStreak, LiveSession, Module, Payment,
                      ProjectSubmission, QuizAttempt, QuizQuestion, ReferralProfile, ReferralReward)
 
 log = logging.getLogger(__name__)
@@ -1300,3 +1300,183 @@ class QuizReview(APIView):
                         'chosen': chosen, 'is_correct': chosen == q.correct})
         return Response({'score': attempt.score, 'passed': attempt.passed, 'pass_mark': attempt.course.quiz_pass_mark,
                          'created_at': attempt.created_at, 'questions': out})
+
+
+# ---------------------------------------------------------------- certificates (manual upload + verification codes)
+def generate_cert_code(course, year=None):
+    """Generate code like TA-PY-2026-0001"""
+    import datetime
+    year = year or datetime.datetime.now().year
+    prefix = f"TA-{course.slug[:2].upper()}-{year}-"
+    # Get next sequence number
+    existing = CertificateCode.objects.filter(code__startswith=prefix).count()
+    seq = existing + 1
+    return f"{prefix}{seq:04d}"
+
+
+class CertificateTemplateUpload(APIView):
+    permission_classes = [IsAdminUser]
+    MAX_BYTES = 10 * 1024 * 1024  # 10MB
+
+    def post(self, request):
+        import base64
+        course_id = request.data.get('course')
+        course = Course.objects.filter(pk=course_id).first()
+        if not course:
+            raise ValidationError({'detail': 'Course not found.'})
+        pdf_data = request.data.get('pdf_data') or ''
+        png_data = request.data.get('png_data') or ''
+        pdf_name = str(request.data.get('pdf_name') or 'certificate.pdf')[:200]
+        try:
+            pdf_blob = base64.b64decode(pdf_data, validate=True) if pdf_data else None
+            png_blob = base64.b64decode(png_data, validate=True) if png_data else None
+        except Exception:
+            raise ValidationError({'detail': 'Invalid file data.'})
+        if not pdf_blob:
+            raise ValidationError({'detail': 'PDF file is required.'})
+        if len(pdf_blob) > self.MAX_BYTES:
+            raise ValidationError({'detail': 'File too large — keep under 10MB.'})
+        # Deactivate old templates
+        CertificateTemplate.objects.filter(course=course, is_active=True).update(is_active=False)
+        template = CertificateTemplate.objects.create(
+            course=course, pdf=pdf_blob, png=png_blob, pdf_name=pdf_name, is_active=True
+        )
+        return Response({'id': template.id, 'detail': 'Certificate template uploaded.'})
+
+
+class CertificateTemplateList(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        templates = CertificateTemplate.objects.select_related('course')
+        if cid := request.query_params.get('course'):
+            templates = templates.filter(course_id=cid)
+        return Response([{
+            'id': t.id, 'course': t.course.id, 'course_name': t.course.name,
+            'pdf_name': t.pdf_name, 'is_active': t.is_active, 'created_at': t.created_at
+        } for t in templates])
+
+
+class CertificateCodeGenerate(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        user_id = request.data.get('user')
+        course_id = request.data.get('course')
+        user = User.objects.filter(pk=user_id).first()
+        course = Course.objects.filter(pk=course_id).first()
+        if not user or not course:
+            raise ValidationError({'detail': 'User and course are required.'})
+        # Check if code already exists for this user+course
+        existing = CertificateCode.objects.filter(user=user, course=course).first()
+        if existing:
+            return Response({'code': existing.code, 'detail': 'Code already exists.'})
+        code = generate_cert_code(course)
+        template = CertificateTemplate.objects.filter(course=course, is_active=True).first()
+        cert_code = CertificateCode.objects.create(user=user, course=course, code=code, template=template)
+        return Response({'id': cert_code.id, 'code': code, 'verify_url': f'{settings.ACADEMY_URL}/verify/{code}'})
+
+
+class CertificateCodeList(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        codes = CertificateCode.objects.select_related('user', 'course', 'template')
+        if cid := request.query_params.get('course'):
+            codes = codes.filter(course_id=cid)
+        return Response([{
+            'id': c.id, 'code': c.code, 'user_email': c.user.email, 'user_name': f'{c.user.first_name} {c.user.last_name}'.strip(),
+            'course_name': c.course.name, 'downloaded': c.downloaded, 'emailed': c.emailed,
+            'verify_url': f'{settings.ACADEMY_URL}/verify/{c.code}', 'created_at': c.created_at
+        } for c in codes])
+
+
+class CertificateVerify(APIView):
+    """Public endpoint to verify a certificate code."""
+    permission_classes = []
+
+    def get(self, request, code):
+        cert = CertificateCode.objects.filter(code=code.upper()).select_related('user', 'course', 'template').first()
+        if not cert:
+            return Response({'valid': False, 'detail': 'Certificate not found.'}, status=404)
+        return Response({
+            'valid': True,
+            'code': cert.code,
+            'student_name': f'{cert.user.first_name} {cert.user.last_name}'.strip() or cert.user.email,
+            'course_name': cert.course.name,
+            'issued_at': cert.created_at,
+            'verify_url': f'{settings.ACADEMY_URL}/verify/{cert.code}'
+        })
+
+
+class CertificateDownload(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, code):
+        cert = CertificateCode.objects.filter(code=code.upper(), user=request.user).select_related('course', 'template').first()
+        if not cert:
+            raise NotFound('Certificate not found.')
+        if not cert.template or not cert.template.pdf:
+            raise NotFound('Certificate template not available.')
+        if cert.downloaded:
+            return Response({'detail': 'Certificate already downloaded.'}, status=403)
+        # Mark as downloaded
+        cert.downloaded = True
+        cert.downloaded_at = timezone.now()
+        cert.save(update_fields=['downloaded', 'downloaded_at'])
+        resp = HttpResponse(bytes(cert.template.pdf), content_type='application/pdf')
+        fname = f'certificate-{cert.code}.pdf'
+        resp['Content-Disposition'] = f'attachment; filename="{fname}"'
+        return resp
+
+
+class CertificateEmail(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, code):
+        cert = CertificateCode.objects.filter(code=code.upper(), user=request.user).select_related('course', 'template').first()
+        if not cert:
+            raise NotFound('Certificate not found.')
+        if cert.emailed:
+            return Response({'detail': 'Certificate already emailed.'}, status=403)
+        # Send email with certificate link
+        verify_url = f'{settings.ACADEMY_URL}/verify/{cert.code}'
+        download_url = f'{settings.API_URL}/api/academy/certificates/{cert.code}/download/'
+        subject = f'Your Techive Academy Certificate - {cert.course.name}'
+        message = f'''Dear {cert.user.first_name or cert.user.email},
+
+Congratulations on completing {cert.course.name}!
+
+Your certificate is ready. You can verify it at:
+{verify_url}
+
+Download your certificate:
+{download_url}
+
+Certificate Code: {cert.code}
+
+Best regards,
+Techive Academy Team'''
+        try:
+            send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [cert.user.email], fail_silently=False)
+            cert.emailed = True
+            cert.emailed_at = timezone.now()
+            cert.save(update_fields=['emailed', 'emailed_at'])
+            return Response({'detail': 'Certificate emailed successfully.'})
+        except Exception as e:
+            log.error(f'Failed to email certificate: {e}')
+            return Response({'detail': 'Failed to send email. Please try again.'}, status=500)
+
+
+class MyCertificateCodes(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        codes = CertificateCode.objects.filter(user=request.user).select_related('course')
+        return Response([{
+            'id': c.id, 'code': c.code, 'course_id': c.course.id, 'course_name': c.course.name,
+            'downloaded': c.downloaded, 'emailed': c.emailed, 'verify_url': f'{settings.ACADEMY_URL}/verify/{c.code}',
+            'created_at': c.created_at
+        } for c in codes])

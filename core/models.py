@@ -440,3 +440,35 @@ class LearningStreak(models.Model):
             self.longest_streak = self.current_streak
         self.save()
 
+
+class CertificateTemplate(models.Model):
+    """Uploaded certificate design (PDF + PNG for sharing)."""
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='certificate_templates')
+    pdf = models.BinaryField(help_text='A4 landscape PDF certificate')
+    png = models.BinaryField(null=True, blank=True, help_text='PNG version for sharing')
+    pdf_name = models.CharField(max_length=200, default='certificate.pdf')
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+class CertificateCode(models.Model):
+    """Unique verification codes for certificates."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='certificate_codes')
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='certificate_codes')
+    code = models.CharField(max_length=50, unique=True, db_index=True)
+    template = models.ForeignKey(CertificateTemplate, on_delete=models.SET_NULL, null=True, blank=True)
+    downloaded = models.BooleanField(default=False)
+    downloaded_at = models.DateTimeField(null=True, blank=True)
+    emailed = models.BooleanField(default=False)
+    emailed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.code} - {self.user.email} - {self.course.name}'
+
