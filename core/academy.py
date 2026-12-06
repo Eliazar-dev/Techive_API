@@ -925,7 +925,7 @@ class AdminQuizAttemptDetail(generics.DestroyAPIView):
 
 # ---------------------------------------------------------------- tutors
 def tutor_course_or_404(user, pk):
-    course = Course.objects.filter(tutor_user=user, pk=pk).first()
+    course = Course.objects.filter(tutor_users=user, pk=pk).first()
     if not course:
         raise NotFound({'detail': 'Course not found.'})
     return course
@@ -1038,7 +1038,7 @@ class TutorCourseList(APIView):
 
     def get(self, request):
         out = []
-        for c in Course.objects.filter(tutor_user=request.user).order_by('order', 'name'):
+        for c in Course.objects.filter(tutor_users=request.user).order_by('order', 'name'):
             regs = list(CourseRegistration.objects.filter(course=c).exclude(status='dropped'))
             out.append({
                 'id': c.id, 'name': c.name, 'slug': c.slug, 'status': c.status,
@@ -1091,7 +1091,7 @@ class TutorSessionAttendance(APIView):
     permission_classes = [IsTutor]
 
     def get(self, request, pk):
-        s = LiveSession.objects.select_related('course').filter(pk=pk, course__tutor_user=request.user).first()
+        s = LiveSession.objects.select_related('course').filter(pk=pk, course__tutor_users=request.user).first()
         if not s:
             raise NotFound({'detail': 'Session not found.'})
         att = Attendance.objects.filter(session=s).select_related('user')
@@ -1106,7 +1106,7 @@ class TutorSubmissionList(APIView):
     permission_classes = [IsTutor]
 
     def get(self, request):
-        qs = ProjectSubmission.objects.filter(course__tutor_user=request.user).select_related('user', 'course').order_by('-updated_at')
+        qs = ProjectSubmission.objects.filter(course__tutor_users=request.user).select_related('user', 'course').order_by('-updated_at')
         if st := request.query_params.get('status'):
             qs = qs.filter(status=st)
         if cid := request.query_params.get('course'):
@@ -1122,7 +1122,7 @@ class TutorSubmissionDetail(APIView):
     permission_classes = [IsTutor]
 
     def get_object(self, pk):
-        p = ProjectSubmission.objects.select_related('user', 'course').filter(pk=pk, course__tutor_user=self.request.user).first()
+        p = ProjectSubmission.objects.select_related('user', 'course').filter(pk=pk, course__tutor_users=self.request.user).first()
         if not p:
             raise NotFound({'detail': 'Submission not found.'})
         return p
@@ -1156,7 +1156,7 @@ class TutorQuizAttempts(APIView):
 # ---------------------------------------------------------------- lesson Q&A, resources, announcements, quiz review
 def can_discuss(user, course):
     """Registered students, the course tutor, and staff can read/post lesson comments."""
-    return bool(user.is_authenticated and (user.is_staff or course.tutor_user_id == user.id or registration_for(user, course)))
+    return bool(user.is_authenticated and (user.is_staff or course.tutor_users.filter(id=user.id).exists() or registration_for(user, course)))
 
 
 def comment_json(c):
@@ -1198,7 +1198,7 @@ class LessonComments(APIView):
             parent = lesson.comments.filter(pk=pid).first()
             if not parent:
                 raise ValidationError({'detail': 'Parent comment not found.'})
-        is_tutor = bool(request.user.is_staff or course.tutor_user_id == request.user.id)
+        is_tutor = bool(request.user.is_staff or course.tutor_users.filter(id=request.user.id).exists())
         c = LessonComment.objects.create(lesson=lesson, user=request.user, parent=parent, body=body, is_tutor=is_tutor)
         return Response(comment_json(c), status=201)
 

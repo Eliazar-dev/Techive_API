@@ -71,8 +71,8 @@ class Course(models.Model):
     project_requirements = models.JSONField(default=list, blank=True, help_text='Checklist of requirements shown to students, e.g. ["Works without errors", "Has comments"]')
     next_course = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='previous_courses', help_text='Suggested next (advanced) course')
     tutor = models.CharField(max_length=150, blank=True)
-    tutor_user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
-                                   related_name='taught_courses', help_text='Staff account that gets tutor-dashboard access to this course')
+    tutor_users = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name='taught_courses',
+                                        help_text='Staff accounts that get tutor-dashboard access to this course')
     rules = models.TextField(blank=True, help_text='Shown to the student after they register')
     payment_plan = models.TextField(blank=True, help_text='Shown to the student after they register')
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.OPEN)

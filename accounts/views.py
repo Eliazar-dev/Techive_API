@@ -33,7 +33,7 @@ def user_json(u):
     from core.models import Course  # lazy: avoid circular import at module load
     return {'id': u.id, 'email': u.email, 'first_name': u.first_name, 'last_name': u.last_name,
             'phone': u.phone, 'avatar_url': u.avatar_url, 'is_staff': u.is_staff,
-            'is_tutor': Course.objects.filter(tutor_user=u).exists()}
+            'is_tutor': Course.objects.filter(tutor_users=u).exists()}
 
 
 def promote_admin(user):
@@ -169,7 +169,7 @@ class TutorLogin(APIView):
         user = User.objects.filter(email=email, is_active=True).first()
         if not user or not user.has_usable_password() or not user.check_password(password):
             raise bad('Incorrect email or password.')
-        if not (user.is_staff or Course.objects.filter(tutor_user=user).exists()):
+        if not (user.is_staff or Course.objects.filter(tutor_users=user).exists()):
             raise PermissionDenied({'detail': 'This account is not a tutor account.'})
         return Response(session_for(user, bool(request.data.get('remember'))))
 

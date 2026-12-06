@@ -48,7 +48,7 @@ class UserAdminSer(serializers.ModelSerializer):
         read_only_fields = ['id', 'email', 'is_active', 'date_joined', 'last_login', 'quotes']
 
     def get_is_tutor(self, u):
-        return Course.objects.filter(tutor_user=u).exists()
+        return Course.objects.filter(tutor_users=u).exists()
 
 
 class WaitlistSer(serializers.ModelSerializer):
@@ -187,10 +187,13 @@ class CourseSer(serializers.ModelSerializer):
         model = Course
         fields = ['id', 'name', 'track', 'description', 'duration', 'mode', 'price', 'tutor', 'rules', 'payment_plan', 'status', 'is_published', 'order',
                   'slug', 'certificate_fee', 'referral_reward', 'quiz_pass_mark', 'quiz_max_attempts', 'quiz_time_limit', 'project_title', 'project_brief', 'project_requirements', 'next_course',
-                  'tutor_user', 'tutor_user_email']
+                  'tutor_users', 'tutor_users_emails']
         extra_kwargs = {'slug': {'required': False, 'allow_null': True, 'allow_blank': True}}
 
-    tutor_user_email = serializers.EmailField(source='tutor_user.email', read_only=True)
+    tutor_users_emails = serializers.SerializerMethodField()
+
+    def get_tutor_users_emails(self, obj):
+        return [u.email for u in obj.tutor_users.all()]
 
     def validate_slug(self, v):
         return v or None
