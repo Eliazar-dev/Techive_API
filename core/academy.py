@@ -17,7 +17,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts import emails
-from . import paystack
+from . import paystack, sms
 from .models import (Attendance, AttendanceToken, Certificate, CertificateCode, CertificateTemplate, Course, CourseAnnouncement, CourseRating, CourseRegistration, Lesson, LessonBookmark, LessonComment, LessonProgress, LessonResource, LearningStreak, LiveSession, Module, Payment,
                      ProjectSubmission, QuizAttempt, QuizQuestion, ReferralProfile, ReferralReward)
 
@@ -1626,3 +1626,72 @@ class AdminStudentExport(APIView):
         rows = [[r.user.email, f'{r.user.first_name} {r.user.last_name}'.strip(), r.course.name, r.status, r.progress, r.payment_status, r.created_at.strftime('%Y-%m-%d')]
                 for r in regs]
         return stream_csv('students.csv', ['email', 'name', 'course', 'status', 'progress', 'payment_status', 'registered'], rows)
+
+
+def _student_phones(course_id=None):
+    regs = CourseRegistration.objects.select_related('user').exclude(status='dropped')
+    if course_id:
+        regs = regs.filter(course_id=course_id)
+    phones = []
+    for r in regs:
+        p = sms.normalize_phone(r.user.phone)
+        if p:
+            phones.append(p)
+    return sorted(set(phones))
+
+
+class AdminSMSBlast(APIView):
+    """Send a custom SMS to registered students (optionally filtered by course)."""
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        message = (request.data.get('message') or '').strip()
+        if not message:
+            raise ValidationError({'message': 'Message is required.'})
+        if len(message) > 918:  # ~6 SMS segments
+            raise ValidationError({'message': 'Message is too long (max ~918 characters).'})
+        if not sms.sms_configured():
+            return Response({'detail': 'SMS is not configured yet. Add AT_API_KEY to the API environment.'}, status=503)
+        course_id = request.data.get('course') or None
+        phones = _student_phones(course_id)
+        if not phones:
+            return Response({'detail': 'No students with phone numbers found.', 'sent': 0}, status=400)
+        sent, failed, err = sms.send_sms(phones, message)
+        if err:
+            return Response({'detail': err, 'sent': sent, 'failed': failed}, status=502)
+        return Response({'sent': sent, 'failed': failed, 'total': len(phones)})
+
+
+class AdminSMSPaymentReminders(APIView):
+    """Remind students with unpaid/part-paid registrations to complete payment."""
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        if not sms.sms_configured():
+            return Response({'detail': 'SMS is not configured yet. Add AT_API_KEY to the API environment.'}, status=503)
+        regs = (CourseRegistration.objects.select_related('user', 'course')
+                .filter(payment_status__in=[CourseRegistration.Payment.UNPAID, CourseRegistration.Payment.PARTIAL],
+                        course__is_published=True, course__needs_payment=True)
+                .exclude(status='dropped'))
+        course_id = request.data.get('course') or None
+        if course_id:
+            regs = regs.filter(course_id=course_id)
+        by_course = {}
+        for r in regs:
+            p = sms.normalize_phone(r.user.phone)
+            if p:
+                by_course.setdefault(r.course.name, []).append(p)
+        if not by_course:
+            return Response({'detail': 'No unpaid students with phone numbers found.', 'sent': 0}, status=400)
+        results = {}
+        total_sent = 0
+        errors = []
+        for course_name, phones in by_course.items():
+            msg = (f'Techive Academy: Your spot in {course_name} is reserved but payment is still pending. '
+                   f'Complete payment to unlock all lessons: {settings.ACADEMY_URL}/dashboard — Techive IT Solutions')
+            sent, failed, err = sms.send_sms(phones, msg)
+            results[course_name] = {'sent': sent, 'failed': len(failed)}
+            total_sent += sent
+            if err:
+                errors.append(f'{course_name}: {err}')
+        return Response({'sent': total_sent, 'by_course': results, 'errors': errors})
