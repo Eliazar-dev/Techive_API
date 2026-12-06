@@ -87,6 +87,7 @@ urlpatterns = [
     path('api/admin/students/export/', ac.AdminStudentExport.as_view()),
     path('api/admin/sms/blast/', ac.AdminSMSBlast.as_view()),
     path('api/admin/sms/payment-reminders/', ac.AdminSMSPaymentReminders.as_view()),
+    path('api/sms/callback/', ac.SMSDeliveryCallback.as_view()),
     path('api/admin/test-email/', ac.AdminTestEmail.as_view()),
     path('api/admin/announcements/', ac.AdminAnnouncementList.as_view()),
     path('api/admin/announcements/<int:pk>/', ac.AdminAnnouncementDetail.as_view()),

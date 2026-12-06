@@ -1894,3 +1894,16 @@ Techive Academy Team'''
         except Exception as e:
             log.error(f'Email test failed: {e}')
             return Response({'detail': f'Email failed: {e}'}, status=502)
+
+
+
+class SMSDeliveryCallback(APIView):
+    """Africa's Talking delivery status callback."""
+    permission_classes = []  # No auth required for callbacks
+
+    def post(self, request):
+        import logging
+        log = logging.getLogger(__name__)
+        log.info(f'SMS callback received: {request.data}')
+        return Response({'status': 'ok'})
+
