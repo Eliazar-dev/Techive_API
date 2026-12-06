@@ -1623,9 +1623,9 @@ class AdminStudentExport(APIView):
         course_id = request.query_params.get('course')
         if course_id:
             regs = regs.filter(course_id=course_id)
-        rows = [[r.user.email, f'{r.user.first_name} {r.user.last_name}'.strip(), r.course.name, r.status, r.progress, r.payment_status, r.created_at.strftime('%Y-%m-%d')]
+        rows = [[r.user.email, f'{r.user.first_name} {r.user.last_name}'.strip(), r.user.phone, r.course.name, r.status, r.progress, r.payment_status, r.created_at.strftime('%Y-%m-%d')]
                 for r in regs]
-        return stream_csv('students.csv', ['email', 'name', 'course', 'status', 'progress', 'payment_status', 'registered'], rows)
+        return stream_csv('students.csv', ['email', 'name', 'phone', 'course', 'status', 'progress', 'payment_status', 'registered'], rows)
 
 
 def _student_phones(course_id=None):
