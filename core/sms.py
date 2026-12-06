@@ -1,4 +1,4 @@
-"""Text SMS Kenya SMS sending. Credentials come from env: TSMS_API_KEY, TSMS_PARTNER_ID, TSMS_SENDER_ID."""
+"""Infobip SMS sending. Credentials come from env: INFOBIP_API_KEY, INFOBIP_SENDER_ID."""
 import logging
 import re
 
@@ -7,8 +7,7 @@ from django.conf import settings
 
 log = logging.getLogger(__name__)
 
-TSMS_URL = 'https://sms.textsms.co.ke/api/services/sendsms/'
-TSMS_BULK_URL = 'https://sms.textsms.co.ke/api/services/sendbulk/'
+INFOBIP_URL = 'https://api.infobip.com/sms/2/text'
 
 
 def normalize_phone(raw):
@@ -32,13 +31,13 @@ def normalize_phone(raw):
 
 
 def sms_configured():
-    return bool(settings.TSMS_API_KEY) and bool(settings.TSMS_PARTNER_ID)
+    return bool(settings.INFOBIP_API_KEY)
 
 
 def send_sms(phone_numbers, message):
     """Send one SMS body to a list of phone numbers (any format). Returns (sent_count, failed_numbers, error)."""
-    if not settings.TSMS_API_KEY or not settings.TSMS_PARTNER_ID:
-        return 0, [], 'SMS is not configured (TSMS_API_KEY or TSMS_PARTNER_ID missing).'
+    if not settings.INFOBIP_API_KEY:
+        return 0, [], 'SMS is not configured (INFOBIP_API_KEY missing).'
     numbers = []
     for raw in phone_numbers:
         n = normalize_phone(raw)
@@ -46,38 +45,31 @@ def send_sms(phone_numbers, message):
             numbers.append(n)
     if not numbers:
         return 0, [], 'No valid phone numbers.'
-    shortcode = settings.TSMS_SENDER_ID or 'TextSMS'
-    data = {
-        'apikey': settings.TSMS_API_KEY,
-        'partnerID': settings.TSMS_PARTNER_ID,
-        'message': message,
-        'shortcode': shortcode,
-        'mobile': numbers[0]
-    }
-    sent = 0
-    failed = []
-    # Send to each number individually (TextSMS single endpoint)
-    for mobile in numbers:
-        data['mobile'] = mobile
-        try:
-            resp = requests.post(TSMS_URL, json=data, timeout=20)
-            log.info(f'TSMS response status: {resp.status_code}, body: {resp.text[:500]}')
-            if not resp.text:
-                failed.append(mobile)
-                continue
-            payload = resp.json()
-            responses = payload.get('responses', [])
-            if not responses:
-                failed.append(mobile)
-                continue
-            r = responses[0]
-            code = r.get('respose-code')
-            if code == 200:
+    sender_id = settings.INFOBIP_SENDER_ID or 'InfoSMS'
+    messages = [{'from': sender_id, 'to': n, 'text': message} for n in numbers]
+    try:
+        resp = requests.post(INFOBIP_URL, json={'messages': messages},
+                           headers={'Authorization': f'App {settings.INFOBIP_API_KEY}', 'Content-Type': 'application/json'},
+                           timeout=20)
+        log.info(f'Infobip response status: {resp.status_code}, body: {resp.text[:500]}')
+        if not resp.text:
+            return 0, numbers, f'SMS gateway returned empty response (status {resp.status_code})'
+        payload = resp.json()
+        if resp.status_code != 200:
+            err = payload.get('requestError', {}).get('serviceException', {}).get('textId', str(payload))
+            log.error(f'Infobip rejected SMS: {err}')
+            return 0, numbers, f'SMS gateway error: {err}'
+        sent = 0
+        failed = []
+        for m in payload.get('messages', []):
+            status = m.get('status', {})
+            group = status.get('groupName', '')
+            if group in ('PENDING', 'DELIVERED', 'OK'):
                 sent += 1
             else:
-                failed.append(mobile)
-                log.error(f'TSMS failed for {mobile}: {r.get("response-description", "Unknown error")}')
-        except Exception as e:
-            log.error('TextSMS request failed: %s', e)
-            failed.append(mobile)
-    return sent, failed, None
+                failed.append(m.get('to', ''))
+                log.error(f'Infobip failed for {m.get("to")}: {status.get("description", "Unknown error")}')
+        return sent, failed, None
+    except Exception as e:
+        log.error('Infobip request failed: %s', e)
+        return 0, numbers, f'SMS gateway error: {e}'

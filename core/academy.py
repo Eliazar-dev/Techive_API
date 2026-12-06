@@ -1828,7 +1828,7 @@ class AdminSMSBlast(APIView):
         if len(message) > 918:  # ~6 SMS segments
             raise ValidationError({'message': 'Message is too long (max ~918 characters).'})
         if not sms.sms_configured():
-            return Response({'detail': 'SMS is not configured yet. Add TSMS_API_KEY and TSMS_PARTNER_ID to the API environment.'}, status=503)
+            return Response({'detail': 'SMS is not configured yet. Add INFOBIP_API_KEY to the API environment.'}, status=503)
         course_id = request.data.get('course') or None
         phones = _student_phones(course_id)
         if not phones:
@@ -1845,7 +1845,7 @@ class AdminSMSPaymentReminders(APIView):
 
     def post(self, request):
         if not sms.sms_configured():
-            return Response({'detail': 'SMS is not configured yet. Add TSMS_API_KEY and TSMS_PARTNER_ID to the API environment.'}, status=503)
+            return Response({'detail': 'SMS is not configured yet. Add INFOBIP_API_KEY to the API environment.'}, status=503)
         regs = (CourseRegistration.objects.select_related('user', 'course')
                 .filter(payment_status__in=[CourseRegistration.Payment.UNPAID, CourseRegistration.Payment.PARTIAL],
                         course__is_published=True)
