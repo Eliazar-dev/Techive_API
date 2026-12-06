@@ -51,6 +51,9 @@ def send_sms(phone_numbers, message):
     try:
         resp = requests.post(AT_URL, headers={'apiKey': settings.AT_API_KEY, 'Accept': 'application/json'},
                              data=data, timeout=20)
+        log.info(f'AT response status: {resp.status_code}, body: {resp.text[:500]}')
+        if not resp.text:
+            return 0, numbers, f'SMS gateway returned empty response (status {resp.status_code})'
         payload = resp.json()
     except Exception as e:
         log.error('Africa\'s Talking request failed: %s', e)
