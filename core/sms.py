@@ -7,7 +7,7 @@ from django.conf import settings
 
 log = logging.getLogger(__name__)
 
-INFOBIP_URL = 'https://api.infobip.com/sms/2/text'
+INFOBIP_URL = f'{settings.INFOBIP_BASE_URL}/sms/2/text'
 
 
 def normalize_phone(raw):

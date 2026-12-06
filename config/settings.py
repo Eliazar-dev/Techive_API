@@ -108,6 +108,7 @@ TEAM_EMAIL = env('TEAM_EMAIL', default='hello@techiveitsolution.co.ke')
 # --- Infobip SMS ---
 INFOBIP_API_KEY = env('INFOBIP_API_KEY', default='')
 INFOBIP_SENDER_ID = env('INFOBIP_SENDER_ID', default='InfoSMS')  # default sender ID or your registered one
+INFOBIP_BASE_URL = env('INFOBIP_BASE_URL', default='https://api.infobip.com')  # your account base URL
 
 OTP_TTL_MINUTES = 10
 OTP_MAX_ATTEMPTS = 5
