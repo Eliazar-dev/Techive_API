@@ -917,6 +917,102 @@ class IsTutor(permissions.BasePermission):
         return bool(u and u.is_authenticated and u.taught_courses.exists())
 
 
+# Tutor content management — scoped to tutor's courses
+class TutorLessonList(generics.ListCreateAPIView):
+    permission_classes = [IsTutor]
+    serializer_class = LessonSer
+    pagination_class = None
+
+    def get_queryset(self):
+        course = tutor_course_or_404(self.request.user, self.kwargs['course_pk'])
+        return Lesson.objects.filter(module__course=course).select_related('module')
+
+    def perform_create(self, serializer):
+        course = tutor_course_or_404(self.request.user, self.kwargs['course_pk'])
+        module_id = self.request.data.get('module')
+        module = Module.objects.filter(pk=module_id, course=course).first()
+        if not module:
+            raise ValidationError({'detail': 'Invalid module for this course.'})
+        serializer.save(module=module)
+
+
+class TutorLessonDetail(generics.RetrieveUpdateDestroyAPIView):
+    permission_classes = [IsTutor]
+    serializer_class = LessonSer
+
+    def get_queryset(self):
+        course = tutor_course_or_404(self.request.user, self.kwargs['course_pk'])
+        return Lesson.objects.filter(module__course=course)
+
+
+class TutorSessionList(generics.ListCreateAPIView):
+    permission_classes = [IsTutor]
+    serializer_class = SessionSer
+    pagination_class = None
+
+    def get_queryset(self):
+        course = tutor_course_or_404(self.request.user, self.kwargs['course_pk'])
+        return LiveSession.objects.filter(course=course)
+
+    def perform_create(self, serializer):
+        course = tutor_course_or_404(self.request.user, self.kwargs['course_pk'])
+        serializer.save(course=course)
+
+
+class TutorSessionDetail(generics.RetrieveUpdateDestroyAPIView):
+    permission_classes = [IsTutor]
+    serializer_class = SessionSer
+
+    def get_queryset(self):
+        course = tutor_course_or_404(self.request.user, self.kwargs['course_pk'])
+        return LiveSession.objects.filter(course=course)
+
+
+class TutorProjectList(APIView):
+    permission_classes = [IsTutor]
+
+    def get(self, request, pk):
+        course = tutor_course_or_404(request.user, pk)
+        projects = ProjectSubmission.objects.filter(course=course).select_related('user').order_by('-submitted_at')
+        return Response([{
+            'id': p.id, 'student': f'{p.user.first_name} {p.user.last_name}'.strip() or p.user.email,
+            'email': p.user.email, 'link': p.link, 'notes': p.notes, 'status': p.status,
+            'feedback': p.feedback, 'submitted_at': p.submitted_at
+        } for p in projects])
+
+
+class TutorProjectUpdate(APIView):
+    permission_classes = [IsTutor]
+
+    def patch(self, request, pk):
+        course = tutor_course_or_404(request.user, pk)
+        project = ProjectSubmission.objects.filter(pk=self.kwargs.get('project_pk'), course=course).first()
+        if not project:
+            raise NotFound('Project not found.')
+        status = request.data.get('status')
+        feedback = request.data.get('feedback', '')
+        if status in ['pending', 'approved', 'changes']:
+            project.status = status
+        if 'feedback' in request.data:
+            project.feedback = feedback
+        project.reviewed_by = request.user
+        project.reviewed_at = timezone.now()
+        project.save()
+        return Response({'detail': 'Updated.'})
+
+
+class TutorRatings(APIView):
+    permission_classes = [IsTutor]
+
+    def get(self, request, pk):
+        course = tutor_course_or_404(request.user, pk)
+        ratings = CourseRating.objects.filter(course=course).select_related('user').order_by('-created_at')
+        return Response([{
+            'id': r.id, 'student': f'{r.user.first_name} {r.user.last_name}'.strip() or r.user.email,
+            'email': r.user.email, 'rating': r.rating, 'comment': r.comment, 'created_at': r.created_at
+        } for r in ratings])
+
+
 class TutorCourseList(APIView):
     permission_classes = [IsTutor]
 
@@ -1480,3 +1576,50 @@ class MyCertificateCodes(APIView):
             'downloaded': c.downloaded, 'emailed': c.emailed, 'verify_url': f'{settings.ACADEMY_URL}/verify/{c.code}',
             'created_at': c.created_at
         } for c in codes])
+
+
+# ---------------------------------------------------------------- admin: tutor creation + student export
+class AdminCreateTutor(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        email = str(request.data.get('email') or '').strip().lower()
+        name = str(request.data.get('name') or '').strip()
+        password = str(request.data.get('password') or '')
+        if not email or not password:
+            raise ValidationError({'detail': 'Email and password are required.'})
+        if User.objects.filter(email=email).exists():
+            raise ValidationError({'detail': 'A user with this email already exists.'})
+        user = User.objects.create_user(email=email, password=password, first_name=name.split()[0] if name else '', last_name=' '.join(name.split()[1:]) if name else '')
+        # Send credentials email
+        subject = 'Your Techive Academy Tutor Account'
+        message = f'''Hi {name or email},
+
+Your tutor account has been created for Techive Academy.
+
+Login at: {settings.ACADEMY_URL}/tutor
+Email: {email}
+Password: {password}
+
+Please change your password after first login.
+
+Best regards,
+Techive Academy Team'''
+        try:
+            send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [email], fail_silently=True)
+        except Exception as e:
+            log.error(f'Failed to send tutor credentials email: {e}')
+        return Response({'id': user.id, 'email': user.email, 'detail': 'Tutor account created. Credentials sent to email.'})
+
+
+class AdminStudentExport(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        from .csv_utils import stream_csv
+        regs = CourseRegistration.objects.select_related('user', 'course').exclude(status='dropped')
+        rows = [[r.user.email, f'{r.user.first_name} {r.user.last_name}'.strip(), r.course.name, r.status, r.progress, r.payment_status, r.created_at.strftime('%Y-%m-%d')]
+                for r in regs]
+        return stream_csv('students.csv', ['email', 'name', 'course', 'status', 'progress', 'payment_status', 'registered'], rows)
