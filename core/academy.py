@@ -1086,6 +1086,19 @@ class TutorCourseSessions(APIView):
             })
         return Response(out)
 
+    def post(self, request, pk):
+        course = tutor_course_or_404(request.user, pk)
+        s = LiveSession.objects.create(
+            course=course,
+            title=request.data.get('title', ''),
+            starts_at=request.data.get('starts_at'),
+            meet_url=request.data.get('meet_url', ''),
+            notes=request.data.get('notes', ''),
+            recording_url=request.data.get('recording_url', ''),
+            hidden=request.data.get('hidden', False),
+        )
+        return Response({'id': s.id, 'title': s.title, 'starts_at': s.starts_at})
+
 
 class TutorSessionAttendance(APIView):
     permission_classes = [IsTutor]
@@ -1151,6 +1164,43 @@ class TutorQuizAttempts(APIView):
     def get(self, request, pk):
         course = tutor_course_or_404(request.user, pk)
         return Response(QuizAttemptSer(QuizAttempt.objects.filter(course=course).select_related('user', 'course').order_by('-created_at')[:500], many=True).data)
+
+
+class TutorProjectCreate(APIView):
+    """Tutors can create project assignments for their courses."""
+    permission_classes = [IsTutor]
+
+    def post(self, request):
+        course_id = request.data.get('course')
+        if not course_id:
+            raise ValidationError({'detail': 'course is required.'})
+        course = tutor_course_or_404(request.user, course_id)
+        p = Project.objects.create(
+            course=course,
+            title=request.data.get('title', ''),
+            brief=request.data.get('brief', ''),
+            requirements=request.data.get('requirements', []),
+        )
+        return Response({'id': p.id, 'title': p.title, 'course': p.course.name})
+
+
+class TutorQuizQuestionCreate(APIView):
+    """Tutors can create quiz questions for their courses."""
+    permission_classes = [IsTutor]
+
+    def post(self, request):
+        course_id = request.data.get('course')
+        if not course_id:
+            raise ValidationError({'detail': 'course is required.'})
+        course = tutor_course_or_404(request.user, course_id)
+        q = QuizQuestion.objects.create(
+            course=course,
+            question=request.data.get('question', ''),
+            options=request.data.get('options', []),
+            correct=request.data.get('correct', 0),
+            explanation=request.data.get('explanation', ''),
+        )
+        return Response({'id': q.id, 'question': q.question, 'course': q.course.name})
 
 
 # ---------------------------------------------------------------- lesson Q&A, resources, announcements, quiz review

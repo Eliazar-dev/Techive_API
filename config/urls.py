@@ -77,6 +77,8 @@ urlpatterns = [
     path('api/tutor/courses/<int:pk>/projects/', ac.TutorProjectList.as_view()),
     path('api/tutor/courses/<int:pk>/projects/<int:project_pk>/', ac.TutorProjectUpdate.as_view()),
     path('api/tutor/courses/<int:pk>/ratings/', ac.TutorRatings.as_view()),
+    path('api/tutor/projects/create/', ac.TutorProjectCreate.as_view()),
+    path('api/tutor/quiz-questions/create/', ac.TutorQuizQuestionCreate.as_view()),
     path('api/admin/tutors/create/', ac.AdminCreateTutor.as_view()),
     path('api/admin/students/export/', ac.AdminStudentExport.as_view()),
     path('api/admin/sms/blast/', ac.AdminSMSBlast.as_view()),
