@@ -105,10 +105,10 @@ EMAIL_TIMEOUT = 10  # never let a slow mail server hang a serverless request
 DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL', default='Techive IT Solutions <no-reply@techiveitsolution.co.ke>')
 TEAM_EMAIL = env('TEAM_EMAIL', default='hello@techiveitsolution.co.ke')
 
-# --- Africa's Talking SMS ---
-AT_API_KEY = env('AT_API_KEY', default='')
-AT_USERNAME = env('AT_USERNAME', default='sandbox')  # 'sandbox' for testing, your app name for live
-AT_SENDER_ID = env('AT_SENDER_ID', default='')  # optional registered alphanumeric sender ID
+# --- Text SMS Kenya ---
+TSMS_API_KEY = env('TSMS_API_KEY', default='')
+TSMS_PARTNER_ID = env('TSMS_PARTNER_ID', default='')
+TSMS_SENDER_ID = env('TSMS_SENDER_ID', default='TextSMS')  # default sender ID or your registered one
 
 OTP_TTL_MINUTES = 10
 OTP_MAX_ATTEMPTS = 5
