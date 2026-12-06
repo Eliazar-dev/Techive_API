@@ -1848,7 +1848,7 @@ class AdminSMSPaymentReminders(APIView):
             return Response({'detail': 'SMS is not configured yet. Add AT_API_KEY to the API environment.'}, status=503)
         regs = (CourseRegistration.objects.select_related('user', 'course')
                 .filter(payment_status__in=[CourseRegistration.Payment.UNPAID, CourseRegistration.Payment.PARTIAL],
-                        course__is_published=True, course__needs_payment=True)
+                        course__is_published=True)
                 .exclude(status='dropped'))
         course_id = request.data.get('course') or None
         if course_id:
