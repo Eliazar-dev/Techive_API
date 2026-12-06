@@ -1695,3 +1695,25 @@ class AdminSMSPaymentReminders(APIView):
             if err:
                 errors.append(f'{course_name}: {err}')
         return Response({'sent': total_sent, 'by_course': results, 'errors': errors})
+
+
+class AdminTestEmail(APIView):
+    """Send a test email to the admin's own address to verify email is configured."""
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        subject = 'Techive Academy Email Test'
+        message = f'''Hi {request.user.email},
+
+This is a test email from Techive Academy to verify that email sending is working.
+
+If you received this, your email configuration is correct.
+
+Best regards,
+Techive Academy Team'''
+        try:
+            send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [request.user.email], fail_silently=False)
+            return Response({'detail': f'Test email sent to {request.user.email}'})
+        except Exception as e:
+            log.error(f'Email test failed: {e}')
+            return Response({'detail': f'Email failed: {e}'}, status=502)
