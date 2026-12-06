@@ -25,6 +25,26 @@ log = logging.getLogger(__name__)
 CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # no 0/O/1/I
 
 
+class AcademyMe(APIView):
+    """Proxy to accounts.Me for academy consistency (profile update)."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from accounts.views import user_json
+        return Response(user_json(request.user))
+
+    def patch(self, request):
+        from accounts.views import user_json
+        u = request.user
+        for f in ('first_name', 'last_name'):
+            if f in request.data:
+                setattr(u, f, str(request.data[f])[:150].strip())
+        if 'phone' in request.data:
+            u.phone = str(request.data['phone'])[:40].strip()
+        u.save()
+        return Response(user_json(u))
+
+
 def course_by(key):
     qs = Course.objects.filter(is_published=True)
     course = qs.filter(pk=key).first() if str(key).isdigit() else qs.filter(slug=key).first()

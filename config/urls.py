@@ -34,6 +34,7 @@ urlpatterns = [
     path('api/admin/waitlist/<int:pk>/', core.AdminWaitlistDetail.as_view()),
     path('api/academy/courses/', core.PublicCourseList.as_view()),
     path('api/academy/courses/<slug:slug>/', ac.PublicCourse.as_view()),
+    path('api/academy/me/', ac.AcademyMe.as_view()),
     path('api/academy/learn/<slug:slug>/', ac.Learn.as_view()),
     path('api/academy/lessons/<int:pk>/complete/', ac.CompleteLesson.as_view()),
     path('api/academy/quiz/<slug:slug>/', ac.Quiz.as_view()),
