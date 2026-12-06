@@ -1620,6 +1620,9 @@ class AdminStudentExport(APIView):
     def get(self, request):
         from .csv_utils import stream_csv
         regs = CourseRegistration.objects.select_related('user', 'course').exclude(status='dropped')
+        course_id = request.query_params.get('course')
+        if course_id:
+            regs = regs.filter(course_id=course_id)
         rows = [[r.user.email, f'{r.user.first_name} {r.user.last_name}'.strip(), r.course.name, r.status, r.progress, r.payment_status, r.created_at.strftime('%Y-%m-%d')]
                 for r in regs]
         return stream_csv('students.csv', ['email', 'name', 'course', 'status', 'progress', 'payment_status', 'registered'], rows)
