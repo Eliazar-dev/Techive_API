@@ -1184,6 +1184,54 @@ class TutorProjectCreate(APIView):
         return Response({'id': p.id, 'title': p.title, 'course': p.course.name})
 
 
+class TutorModuleList(APIView):
+    """Tutors can list and create modules for their courses."""
+    permission_classes = [IsTutor]
+
+    def get(self, request, pk):
+        course = tutor_course_or_404(request.user, pk)
+        return Response([{
+            'id': m.id, 'title': m.title, 'order': m.order,
+            'lessons': [{'id': l.id, 'title': l.title, 'kind': l.kind, 'order': l.order} for l in m.lessons.all()],
+        } for m in course.modules.all()])
+
+    def post(self, request, pk):
+        course = tutor_course_or_404(request.user, pk)
+        m = Module.objects.create(
+            course=course,
+            title=str(request.data.get('title') or '').strip()[:150],
+            order=int(request.data.get('order') or 0),
+        )
+        return Response({'id': m.id, 'title': m.title, 'order': m.order}, status=201)
+
+
+class TutorModuleDetail(APIView):
+    """Tutors can rename/reorder or delete a module."""
+    permission_classes = [IsTutor]
+
+    def _get(self, request, pk, module_pk):
+        course = tutor_course_or_404(request.user, pk)
+        return Module.objects.filter(pk=module_pk, course=course).first()
+
+    def patch(self, request, pk, module_pk):
+        m = self._get(request, pk, module_pk)
+        if not m:
+            raise NotFound({'detail': 'Module not found.'})
+        if 'title' in request.data:
+            m.title = str(request.data['title'])[:150].strip()
+        if 'order' in request.data:
+            m.order = int(request.data['order'] or 0)
+        m.save()
+        return Response({'id': m.id, 'title': m.title, 'order': m.order})
+
+    def delete(self, request, pk, module_pk):
+        m = self._get(request, pk, module_pk)
+        if not m:
+            raise NotFound({'detail': 'Module not found.'})
+        m.delete()
+        return Response(status=204)
+
+
 class TutorQuizQuestionCreate(APIView):
     """Tutors can create quiz questions for their courses."""
     permission_classes = [IsTutor]
@@ -1195,12 +1243,61 @@ class TutorQuizQuestionCreate(APIView):
         course = tutor_course_or_404(request.user, course_id)
         q = QuizQuestion.objects.create(
             course=course,
-            question=request.data.get('question', ''),
-            options=request.data.get('options', []),
-            correct=request.data.get('correct', 0),
-            explanation=request.data.get('explanation', ''),
+            text=str(request.data.get('text') or '').strip()[:300],
+            options=request.data.get('options') or [],
+            correct=int(request.data.get('correct') or 0),
+            order=int(request.data.get('order') or 0),
         )
-        return Response({'id': q.id, 'question': q.question, 'course': q.course.name})
+        return Response({'id': q.id, 'text': q.text, 'course': q.course.name}, status=201)
+
+
+class TutorQuestionsList(APIView):
+    permission_classes = [IsTutor]
+
+    def get(self, request, pk):
+        course = tutor_course_or_404(request.user, pk)
+        return Response([{'id': q.id, 'text': q.text, 'options': q.options, 'correct': q.correct, 'order': q.order}
+                         for q in course.questions.all()])
+
+    def post(self, request, pk):
+        course = tutor_course_or_404(request.user, pk)
+        q = QuizQuestion.objects.create(
+            course=course,
+            text=str(request.data.get('text') or '').strip()[:300],
+            options=request.data.get('options') or [],
+            correct=int(request.data.get('correct') or 0),
+            order=int(request.data.get('order') or 0),
+        )
+        return Response({'id': q.id, 'text': q.text}, status=201)
+
+
+class TutorQuestionDetail(APIView):
+    permission_classes = [IsTutor]
+
+    def _get(self, request, pk, q_pk):
+        course = tutor_course_or_404(request.user, pk)
+        return QuizQuestion.objects.filter(pk=q_pk, course=course).first()
+
+    def patch(self, request, pk, q_pk):
+        q = self._get(request, pk, q_pk)
+        if not q:
+            raise NotFound({'detail': 'Question not found.'})
+        for f in ('text', 'order'):
+            if f in request.data:
+                setattr(q, f, str(request.data[f])[:300] if f == 'text' else int(request.data[f] or 0))
+        if 'options' in request.data:
+            q.options = request.data['options'] or []
+        if 'correct' in request.data:
+            q.correct = int(request.data['correct'] or 0)
+        q.save()
+        return Response({'id': q.id, 'text': q.text})
+
+    def delete(self, request, pk, q_pk):
+        q = self._get(request, pk, q_pk)
+        if not q:
+            raise NotFound({'detail': 'Question not found.'})
+        q.delete()
+        return Response(status=204)
 
 
 # ---------------------------------------------------------------- lesson Q&A, resources, announcements, quiz review
