@@ -35,12 +35,22 @@ class AcademyMe(APIView):
 
     def patch(self, request):
         from accounts.views import user_json
+        from django.contrib.auth.password_validation import validate_password
         u = request.user
         for f in ('first_name', 'last_name'):
             if f in request.data:
                 setattr(u, f, str(request.data[f])[:150].strip())
         if 'phone' in request.data:
             u.phone = str(request.data['phone'])[:40].strip()
+        if 'password' in request.data:
+            password = str(request.data['password']).strip()
+            if len(password) < 8:
+                raise ValidationError({'detail': 'Password must be at least 8 characters.'})
+            try:
+                validate_password(password, u)
+            except Exception as e:
+                raise ValidationError({'detail': '; '.join(e.messages)})
+            u.set_password(password)
         u.save()
         return Response(user_json(u))
 
