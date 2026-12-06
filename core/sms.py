@@ -1,4 +1,4 @@
-"""Infobip SMS sending. Credentials come from env: INFOBIP_API_KEY, INFOBIP_SENDER_ID."""
+"""Africa's Talking SMS sending. Credentials come from env: AT_API_KEY, AT_USERNAME, AT_SENDER_ID."""
 import logging
 import re
 
@@ -7,11 +7,11 @@ from django.conf import settings
 
 log = logging.getLogger(__name__)
 
-INFOBIP_URL = f'{settings.INFOBIP_BASE_URL}/sms/2/text'
+AT_URL = 'https://api.africastalking.com/version1/messaging'
 
 
 def normalize_phone(raw):
-    """Turn '0712 345 678', '712345678', '+254712345678' into '254712345678'. Returns '' if unusable."""
+    """Turn '0712 345 678', '712345678', '+254712345678' into '+254712345678'. Returns '' if unusable."""
     digits = re.sub(r'\D', '', raw or '')
     if not digits:
         return ''
@@ -27,17 +27,17 @@ def normalize_phone(raw):
         return ''
     if len(digits) != 12:
         return ''
-    return digits
+    return '+' + digits
 
 
 def sms_configured():
-    return bool(settings.INFOBIP_API_KEY)
+    return bool(settings.AT_API_KEY)
 
 
 def send_sms(phone_numbers, message):
     """Send one SMS body to a list of phone numbers (any format). Returns (sent_count, failed_numbers, error)."""
-    if not settings.INFOBIP_API_KEY:
-        return 0, [], 'SMS is not configured (INFOBIP_API_KEY missing).'
+    if not settings.AT_API_KEY:
+        return 0, [], 'SMS is not configured (AT_API_KEY missing).'
     numbers = []
     for raw in phone_numbers:
         n = normalize_phone(raw)
@@ -45,31 +45,23 @@ def send_sms(phone_numbers, message):
             numbers.append(n)
     if not numbers:
         return 0, [], 'No valid phone numbers.'
-    sender_id = settings.INFOBIP_SENDER_ID or 'InfoSMS'
-    messages = [{'from': sender_id, 'to': n, 'text': message} for n in numbers]
+    data = {'username': settings.AT_USERNAME, 'to': ','.join(numbers), 'message': message}
+    if settings.AT_SENDER_ID:
+        data['from'] = settings.AT_SENDER_ID
     try:
-        resp = requests.post(INFOBIP_URL, json={'messages': messages},
-                           headers={'Authorization': f'App {settings.INFOBIP_API_KEY}', 'Content-Type': 'application/json'},
-                           timeout=20)
-        log.info(f'Infobip response status: {resp.status_code}, body: {resp.text[:500]}')
+        resp = requests.post(AT_URL, headers={'apiKey': settings.AT_API_KEY, 'Accept': 'application/json'},
+                             data=data, timeout=20)
+        log.info(f'AT response status: {resp.status_code}, body: {resp.text[:500]}')
         if not resp.text:
             return 0, numbers, f'SMS gateway returned empty response (status {resp.status_code})'
         payload = resp.json()
-        if resp.status_code != 200:
-            err = payload.get('requestError', {}).get('serviceException', {}).get('textId', str(payload))
-            log.error(f'Infobip rejected SMS: {err}')
-            return 0, numbers, f'SMS gateway error: {err}'
-        sent = 0
-        failed = []
-        for m in payload.get('messages', []):
-            status = m.get('status', {})
-            group = status.get('groupName', '')
-            if group in ('PENDING', 'DELIVERED', 'OK'):
-                sent += 1
-            else:
-                failed.append(m.get('to', ''))
-                log.error(f'Infobip failed for {m.get("to")}: {status.get("description", "Unknown error")}')
-        return sent, failed, None
     except Exception as e:
-        log.error('Infobip request failed: %s', e)
+        log.error('Africa\'s Talking request failed: %s', e)
         return 0, numbers, f'SMS gateway error: {e}'
+    if resp.status_code != 201:
+        err = payload.get('SMSMessageData', {}).get('Message', str(payload))
+        log.error('Africa\'s Talking rejected SMS: %s', err)
+        return 0, numbers, f'SMS gateway error: {err}'
+    recipients = payload.get('SMSMessageData', {}).get('Recipients', [])
+    failed = [r.get('number', '') for r in recipients if str(r.get('status', '')).upper() not in ('SUCCESS', 'PENDING')]
+    return len(numbers) - len(failed), failed, None
