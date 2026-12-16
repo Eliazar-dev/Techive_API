@@ -219,7 +219,8 @@ class Checkout(APIView):
             except mpesa_integration.MpesaError as e:
                 raise ValidationError({'detail': str(e)})
             Payment.objects.create(user=request.user, course=course, purpose=purpose, amount=amount,
-                                   currency='KES', reference=ref, channel='mpesa')
+                                   currency='KES', reference=ref, channel='mpesa',
+                                   mpesa_checkout_id=data.get('CheckoutRequestID', ''))
             return Response({'checkout_id': data.get('CheckoutRequestID'), 'reference': ref,
                              'message': 'M-Pesa STK Push sent to your phone. Check your phone and enter PIN.'})
         if not paystack.configured():
@@ -1954,9 +1955,9 @@ class MpesaCallback(APIView):
                     mpesa_receipt = value
                 elif name == 'PhoneNumber':
                     phone_number = value
-            payment = Payment.objects.filter(reference__icontains=checkout_id[:10]).first()
+            payment = Payment.objects.filter(mpesa_checkout_id=checkout_id).first()
             if not payment:
-                payment = Payment.objects.filter(reference__icontains=merchant_id[:10]).first()
+                payment = Payment.objects.filter(mpesa_checkout_id__icontains=merchant_id[:20]).first()
             if not payment:
                 log.error(f'M-Pesa payment not found for checkout: {checkout_id}')
                 return Response({'status': 'ok'})

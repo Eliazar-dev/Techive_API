@@ -312,6 +312,7 @@ class Payment(models.Model):
     reference = models.CharField(max_length=40, unique=True)
     status = models.CharField(max_length=8, choices=Status.choices, default=Status.PENDING, db_index=True)
     channel = models.CharField(max_length=30, blank=True)
+    mpesa_checkout_id = models.CharField(max_length=100, blank=True, db_index=True)  # Store CheckoutRequestID for M-Pesa
     created_at = models.DateTimeField(auto_now_add=True)
     paid_at = models.DateTimeField(null=True, blank=True)
 
