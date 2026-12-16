@@ -82,7 +82,7 @@ def stk_push(phone, amount, reference, description=''):
     """
     if not configured():
         raise MpesaError('M-Pesa is not configured. Add MPESA_CONSUMER_KEY, MPESA_CONSUMER_SECRET, and MPESA_PASSKEY.')
-    phone = str(phone).strip()
+    phone = ''.join(str(phone).split())
     if phone.startswith('+'):
         phone = phone[1:]
     if phone.startswith('0'):
