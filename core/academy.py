@@ -17,7 +17,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts import emails
-from . import mpesa
+from . import mpesa_integration
 from . import paystack, sms
 from .models import (Attendance, AttendanceToken, Certificate, CertificateCode, CertificateTemplate, Course, CourseAnnouncement, CourseRating, CourseRegistration, Lesson, LessonBookmark, LessonComment, LessonProgress, LessonResource, LearningStreak, LiveSession, Module, Payment,
                      ProjectSubmission, QuizAttempt, QuizQuestion, ReferralProfile, ReferralReward)
@@ -209,11 +209,11 @@ class Checkout(APIView):
             reg = CourseRegistration.objects.create(user=request.user, course=course)
         ref = f'TCH-{uuid.uuid4().hex[:14].upper()}'
         if method == 'mpesa':
-            if not mpesa.configured():
+            if not mpesa_integration.configured():
                 raise PermissionDenied({'detail': 'M-Pesa payments are not available yet.'})
             try:
-                data = mpesa.stk_push(request.user.phone, amount, ref, f'{course.name} {purpose}')
-            except mpesa.MpesaError as e:
+                data = mpesa_integration.stk_push(request.user.phone, amount, ref, f'{course.name} {purpose}')
+            except mpesa_integration.MpesaError as e:
                 raise ValidationError({'detail': str(e)})
             Payment.objects.create(user=request.user, course=course, purpose=purpose, amount=amount,
                                    currency='KES', reference=ref, channel='mpesa')
