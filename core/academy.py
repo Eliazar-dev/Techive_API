@@ -18,7 +18,7 @@ from rest_framework.views import APIView
 
 from accounts import emails
 from . import mpesa
-import paystack, sms
+from . import paystack, sms
 from .models import (Attendance, AttendanceToken, Certificate, CertificateCode, CertificateTemplate, Course, CourseAnnouncement, CourseRating, CourseRegistration, Lesson, LessonBookmark, LessonComment, LessonProgress, LessonResource, LearningStreak, LiveSession, Module, Payment,
                      ProjectSubmission, QuizAttempt, QuizQuestion, ReferralProfile, ReferralReward)
 
