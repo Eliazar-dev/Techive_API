@@ -512,8 +512,8 @@ class AdminPaymentExport(APIView):
         from .models import Payment
         qs = Payment.objects.select_related('user', 'course').order_by('-created_at')
         rows = [[p.created_at.strftime('%Y-%m-%d %H:%M'), p.user.email, p.course.name, p.purpose,
-                 str(p.amount), p.currency, p.status, p.reference] for p in qs]
-        return csv_utils.stream_csv('payments.csv', ['date', 'student', 'course', 'purpose', 'amount', 'currency', 'status', 'reference'], rows)
+                 str(p.amount), p.currency, p.channel or 'unknown', p.status, p.reference] for p in qs]
+        return csv_utils.stream_csv('payments.csv', ['date', 'student', 'course', 'purpose', 'amount', 'currency', 'method', 'status', 'reference'], rows)
 
 
 class AdminQuizAttemptExport(APIView):
