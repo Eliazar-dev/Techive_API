@@ -210,9 +210,12 @@ class Checkout(APIView):
         ref = f'TCH-{uuid.uuid4().hex[:14].upper()}'
         if method == 'mpesa':
             if not mpesa_integration.configured():
-                raise PermissionDenied({'detail': 'M-Pesa payments are not available yet.'})
+                raise PermissionDenied({'detail': 'M-Pesa payments are not available yet. Please contact support.'})
+            phone = request.data.get('phone') or request.user.phone
+            if not phone:
+                raise ValidationError({'detail': 'Please provide your phone number. Add it to your profile or enter it below.'})
             try:
-                data = mpesa_integration.stk_push(request.user.phone, amount, ref, f'{course.name} {purpose}')
+                data = mpesa_integration.stk_push(phone, amount, ref, f'{course.name} {purpose}')
             except mpesa_integration.MpesaError as e:
                 raise ValidationError({'detail': str(e)})
             Payment.objects.create(user=request.user, course=course, purpose=purpose, amount=amount,
