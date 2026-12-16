@@ -89,6 +89,7 @@ GOOGLE_CLIENT_ID = env('GOOGLE_CLIENT_ID', default='')
 MICROSOFT_CLIENT_ID = env('MICROSOFT_CLIENT_ID', default='')  # Azure app (Entra ID) application/client ID
 FRONTEND_URL = env('FRONTEND_URL', default='http://localhost:5173')  # used for links inside emails
 ACADEMY_URL = env('ACADEMY_URL', default='http://localhost:5174')  # the Academy site (students are sent here after paying)
+API_URL = env('API_URL', default='https://techive-api.vercel.app')  # the API URL for callbacks
 PAYSTACK_SECRET_KEY = env('PAYSTACK_SECRET_KEY', default='')  # sk_test_... or sk_live_...
 PAYSTACK_CURRENCY = env('PAYSTACK_CURRENCY', default='KES')
 # Emails listed here become staff (can open /admin) the next time they sign in.
