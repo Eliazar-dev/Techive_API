@@ -114,8 +114,8 @@ AT_SENDER_ID = env('AT_SENDER_ID', default='')  # optional registered alphanumer
 MPESA_CONSUMER_KEY = env('MPESA_CONSUMER_KEY', default='')
 MPESA_CONSUMER_SECRET = env('MPESA_CONSUMER_SECRET', default='')
 MPESA_PASSKEY = env('MPESA_PASSKEY', default='')
-MPESA_SHORTCODE = env('MPESA_SHORTCODE', default='')  # PayBill or Till shortcode
-MPESA_TILL_NUMBER = env('MPESA_TILL_NUMBER', default='')  # Till number for STK Push
+MPESA_SHORTCODE = env('MPESA_SHORTCODE', default='')  # Till Number for Buy Goods
+MPESA_TILL_NUMBER = env('MPESA_TILL_NUMBER', default='')  # Till number (used as BusinessShortCode)
 
 OTP_TTL_MINUTES = 10
 OTP_MAX_ATTEMPTS = 5

@@ -1,4 +1,4 @@
-"""M-Pesa STK Push integration using Safaricom Daraja API."""
+"""M-Pesa STK Push integration using Safaricom Daraja API (Till Number / Buy Goods)."""
 import base64
 import datetime
 import hashlib
@@ -87,7 +87,7 @@ def stk_push(phone, amount, reference, description=''):
         'BusinessShortCode': shortcode,
         'Password': password,
         'Timestamp': timestamp,
-        'TransactionType': 'CustomerPayBillOnline',
+        'TransactionType': 'CustomerBuyGoodsOnline',  # Till Number payment
         'Amount': int(amount),
         'PartyA': phone,
         'PartyB': shortcode,
