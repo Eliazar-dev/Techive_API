@@ -116,7 +116,8 @@ MPESA_CONSUMER_KEY = env('MPESA_CONSUMER_KEY', default='')
 MPESA_CONSUMER_SECRET = env('MPESA_CONSUMER_SECRET', default='')
 MPESA_PASSKEY = env('MPESA_PASSKEY', default='')
 MPESA_SHORTCODE = env('MPESA_SHORTCODE', default='')  # Till Number for Buy Goods
-MPESA_TILL_NUMBER = env('MPESA_TILL_NUMBER', default='')  # Till number (used as BusinessShortCode)
+MPESA_TILL_NUMBER = env('MPESA_TILL_NUMBER', default='')  # Till number sent as PartyB
+MPESA_BUSINESS_SHORTCODE = env('MPESA_BUSINESS_SHORTCODE', default='')  # Shortcode from Daraja approval (e.g. 1206783); used as BusinessShortCode + in password
 MPESA_TRANSACTION_TYPE = env('MPESA_TRANSACTION_TYPE', default='CustomerBuyGoodsOnline')  # 'CustomerBuyGoodsOnline' for Till, 'CustomerPayBillOnline' for PayBill
 
 OTP_TTL_MINUTES = 10

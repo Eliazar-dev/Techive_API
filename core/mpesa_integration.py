@@ -53,11 +53,22 @@ def get_auth_token():
     return data.get('access_token')
 
 
+def _business_shortcode():
+    """Shortcode sent as BusinessShortCode (from Daraja approval) and used in the password."""
+    return settings.MPESA_BUSINESS_SHORTCODE or settings.MPESA_SHORTCODE or settings.MPESA_TILL_NUMBER
+
+
+def _party_b():
+    """PartyB: the Till number for Buy Goods, or the PayBill shortcode."""
+    if settings.MPESA_TRANSACTION_TYPE == 'CustomerBuyGoodsOnline':
+        return settings.MPESA_TILL_NUMBER or settings.MPESA_SHORTCODE or _business_shortcode()
+    return _business_shortcode()
+
+
 def generate_password():
-    """Generate password for STK Push (Base64 of shortcode + passkey + timestamp)."""
+    """Generate password for STK Push (Base64 of BusinessShortCode + passkey + timestamp)."""
     timestamp = datetime.datetime.now().strftime('%Y%m%d%H%M%S')
-    shortcode = settings.MPESA_SHORTCODE or settings.MPESA_TILL_NUMBER
-    password_str = f'{shortcode}{settings.MPESA_PASSKEY}{timestamp}'
+    password_str = f'{_business_shortcode()}{settings.MPESA_PASSKEY}{timestamp}'
     password = base64.b64encode(password_str.encode()).decode()
     return password, timestamp
 
@@ -82,15 +93,14 @@ def stk_push(phone, amount, reference, description=''):
         raise MpesaError('Invalid phone number format. Use 254712345678')
     password, timestamp = generate_password()
     auth_token = get_auth_token()
-    shortcode = settings.MPESA_SHORTCODE or settings.MPESA_TILL_NUMBER
     payload = {
-        'BusinessShortCode': shortcode,
+        'BusinessShortCode': _business_shortcode(),
         'Password': password,
         'Timestamp': timestamp,
         'TransactionType': settings.MPESA_TRANSACTION_TYPE,
         'Amount': int(amount),
         'PartyA': phone,
-        'PartyB': shortcode,
+        'PartyB': _party_b(),
         'PhoneNumber': phone,
         'CallBackURL': f'{settings.API_URL}/api/mpesa/callback/',
         'AccountReference': reference[:12],
