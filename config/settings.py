@@ -116,6 +116,7 @@ MPESA_CONSUMER_SECRET = env('MPESA_CONSUMER_SECRET', default='')
 MPESA_PASSKEY = env('MPESA_PASSKEY', default='')
 MPESA_SHORTCODE = env('MPESA_SHORTCODE', default='')  # Till Number for Buy Goods
 MPESA_TILL_NUMBER = env('MPESA_TILL_NUMBER', default='')  # Till number (used as BusinessShortCode)
+MPESA_TRANSACTION_TYPE = env('MPESA_TRANSACTION_TYPE', default='CustomerBuyGoodsOnline')  # 'CustomerBuyGoodsOnline' for Till, 'CustomerPayBillOnline' for PayBill
 
 OTP_TTL_MINUTES = 10
 OTP_MAX_ATTEMPTS = 5

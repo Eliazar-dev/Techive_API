@@ -87,7 +87,7 @@ def stk_push(phone, amount, reference, description=''):
         'BusinessShortCode': shortcode,
         'Password': password,
         'Timestamp': timestamp,
-        'TransactionType': 'CustomerBuyGoodsOnline',  # Till Number payment
+        'TransactionType': settings.MPESA_TRANSACTION_TYPE,
         'Amount': int(amount),
         'PartyA': phone,
         'PartyB': shortcode,
