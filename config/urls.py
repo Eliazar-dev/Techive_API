@@ -102,6 +102,7 @@ urlpatterns = [
     path('api/academy/payments/checkout/', ac.Checkout.as_view()),
     path('api/academy/payments/verify/', ac.VerifyPayment.as_view()),
     path('api/academy/payments/webhook/', ac.PaystackWebhook.as_view()),
+    path('api/mpesa/callback/', ac.MpesaCallback.as_view()),
     path('api/admin/payments/', ac.AdminPaymentList.as_view()),
     path('api/admin/payments/<int:pk>/', ac.AdminPaymentDetail.as_view()),
     path('api/admin/payments/export/', core.AdminPaymentExport.as_view()),

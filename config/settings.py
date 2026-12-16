@@ -110,6 +110,13 @@ AT_API_KEY = env('AT_API_KEY', default='')
 AT_USERNAME = env('AT_USERNAME', default='sandbox')  # 'sandbox' for testing, your app name for live
 AT_SENDER_ID = env('AT_SENDER_ID', default='')  # optional registered alphanumeric sender ID
 
+# --- M-Pesa (Safaricom Daraja) ---
+MPESA_CONSUMER_KEY = env('MPESA_CONSUMER_KEY', default='')
+MPESA_CONSUMER_SECRET = env('MPESA_CONSUMER_SECRET', default='')
+MPESA_PASSKEY = env('MPESA_PASSKEY', default='')
+MPESA_SHORTCODE = env('MPESA_SHORTCODE', default='')  # PayBill or Till shortcode
+MPESA_TILL_NUMBER = env('MPESA_TILL_NUMBER', default='')  # Till number for STK Push
+
 OTP_TTL_MINUTES = 10
 OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_SECONDS = 60

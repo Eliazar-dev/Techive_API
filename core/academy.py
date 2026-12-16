@@ -17,7 +17,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts import emails
-from . import paystack, sms
+from . import mpesa
+import paystack, sms
 from .models import (Attendance, AttendanceToken, Certificate, CertificateCode, CertificateTemplate, Course, CourseAnnouncement, CourseRating, CourseRegistration, Lesson, LessonBookmark, LessonComment, LessonProgress, LessonResource, LearningStreak, LiveSession, Module, Payment,
                      ProjectSubmission, QuizAttempt, QuizQuestion, ReferralProfile, ReferralReward)
 
@@ -183,8 +184,11 @@ class Checkout(APIView):
     def post(self, request):
         course = course_by(request.data.get('course'))
         purpose = request.data.get('purpose')
+        method = request.data.get('method', 'paystack')  # 'paystack' or 'mpesa'
         if purpose not in (Payment.Purpose.ENROLLMENT, Payment.Purpose.CERTIFICATE):
             raise ValidationError({'detail': 'Invalid request.'})
+        if method not in ('paystack', 'mpesa'):
+            raise ValidationError({'detail': 'Invalid payment method.'})
         reg = registration_for(request.user, course)
         if purpose == 'enrollment':
             if not course.needs_payment:
@@ -201,19 +205,30 @@ class Checkout(APIView):
             if Payment.objects.filter(user=request.user, course=course, purpose='certificate', status='success').exists():
                 raise ValidationError({'detail': 'You have already paid for this certificate.'})
             amount = course.certificate_fee
-        if not paystack.configured():
-            raise PermissionDenied({'detail': 'Online payments are not available yet. Please contact us.'})
         if not reg:
             reg = CourseRegistration.objects.create(user=request.user, course=course)
         ref = f'TCH-{uuid.uuid4().hex[:14].upper()}'
+        if method == 'mpesa':
+            if not mpesa.configured():
+                raise PermissionDenied({'detail': 'M-Pesa payments are not available yet.'})
+            try:
+                data = mpesa.stk_push(request.user.phone, amount, ref, f'{course.name} {purpose}')
+            except mpesa.MpesaError as e:
+                raise ValidationError({'detail': str(e)})
+            Payment.objects.create(user=request.user, course=course, purpose=purpose, amount=amount,
+                                   currency='KES', reference=ref, channel='mpesa')
+            return Response({'checkout_id': data.get('CheckoutRequestID'), 'reference': ref,
+                             'message': 'M-Pesa STK Push sent to your phone. Check your phone and enter PIN.'})
+        if not paystack.configured():
+            raise PermissionDenied({'detail': 'Online payments are not available yet. Please contact us.'})
         callback = settings.ACADEMY_URL.rstrip('/') + '/pay/return'
         try:
             data = paystack.initialize(request.user.email, amount, ref, callback,
-                                       {'course': course.slug, 'purpose': purpose, 'user': request.user.id})
+                                       {'course': course.slug, 'purpose': purpose, 'user': request.user.id, 'method': 'paystack'})
         except paystack.PaystackError as e:
             raise ValidationError({'detail': str(e)})
         Payment.objects.create(user=request.user, course=course, purpose=purpose, amount=amount,
-                               currency=settings.PAYSTACK_CURRENCY, reference=ref)
+                               currency=settings.PAYSTACK_CURRENCY, reference=ref, channel='paystack')
         return Response({'authorization_url': data['authorization_url'], 'reference': ref})
 
 
@@ -1906,4 +1921,51 @@ class SMSDeliveryCallback(APIView):
         log = logging.getLogger(__name__)
         log.info(f'SMS callback received: {request.data}')
         return Response({'status': 'ok'})
+
+
+class MpesaCallback(APIView):
+    """M-Pesa STK Push callback endpoint."""
+    permission_classes = []  # No auth required for callbacks
+
+    def post(self, request):
+        import logging
+        log = logging.getLogger(__name__)
+        data = request.data
+        log.info(f'M-Pesa callback received: {data}')
+        try:
+            callback_data = data.get('Body', {}).get('stkCallback', {})
+            checkout_id = callback_data.get('CheckoutRequestID')
+            merchant_id = callback_data.get('MerchantRequestID')
+            result_code = callback_data.get('ResultCode')
+            result_desc = callback_data.get('ResultDesc', '')
+            callback_metadata = callback_data.get('CallbackMetadata', {}).get('Item', [])
+            amount = None
+            mpesa_receipt = None
+            phone_number = None
+            for item in callback_metadata:
+                name = item.get('Name')
+                value = item.get('Value')
+                if name == 'Amount':
+                    amount = value
+                elif name == 'MpesaReceiptNumber':
+                    mpesa_receipt = value
+                elif name == 'PhoneNumber':
+                    phone_number = value
+            payment = Payment.objects.filter(reference__icontains=checkout_id[:10]).first()
+            if not payment:
+                payment = Payment.objects.filter(reference__icontains=merchant_id[:10]).first()
+            if not payment:
+                log.error(f'M-Pesa payment not found for checkout: {checkout_id}')
+                return Response({'status': 'ok'})
+            if result_code == 0 and amount:
+                record_success(payment, 'mpesa')
+                log.info(f'M-Pesa payment successful: {checkout_id} amount {amount} receipt {mpesa_receipt}')
+            else:
+                payment.status = Payment.Status.FAILED
+                payment.save(update_fields=['status'])
+                log.info(f'M-Pesa payment failed: {checkout_id} code {result_code} desc {result_desc}')
+            return Response({'status': 'ok'})
+        except Exception as e:
+            log.error(f'M-Pesa callback error: {e}')
+            return Response({'status': 'ok'})
 
